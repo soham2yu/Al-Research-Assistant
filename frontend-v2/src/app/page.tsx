@@ -1,787 +1,1479 @@
-"use client";
+'use client';
 
-import React, { useState, useRef, useEffect, Suspense } from 'react';
-import { useAudioAnalyzer } from '@/hooks/useAudioAnalyzer';
-import { useAIEvents } from '@/hooks/useAIEvents';
-import { useAgoraSession } from '@/hooks/useAgoraSession';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
-import IntelligenceDashboard from '@/components/IntelligenceDashboard';
-import ParticleTextOverlay from '@/components/ParticleTextOverlay';
-import AIChatbox from '@/components/AIChatbox';
-import { Square, Pause, Play, Users, LogOut, User, Activity } from 'lucide-react';
-import { useSearchParams } from 'next/navigation';
+import {
+  Bookmark,
+  BookmarkCheck,
+  Check,
+  Copy,
+  Download,
+  ExternalLink,
+  FileSpreadsheet,
+  Filter,
+  FolderKanban,
+  Globe,
+  History,
+  Loader2,
+  Mic,
+  MicOff,
+  Moon,
+  Orbit,
+  PanelRightClose,
+  PanelRightOpen,
+  Pencil,
+  Pin,
+  Plus,
+  RefreshCw,
+  Search,
+  Send,
+  Share2,
+  ShieldCheck,
+  Sliders,
+  Sparkles,
+  Square,
+  Sun,
+  ThumbsDown,
+  ThumbsUp,
+  Trash2,
+  Users,
+  Volume2,
+  X,
+} from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import AuthModal from '@/components/AuthModal';
-import Link from 'next/link';
+import LandingShowcase from '@/components/LandingShowcase';
+import MarkdownRenderer from '@/components/research/MarkdownRenderer';
+import EpistemicPanel from '@/components/research/EpistemicPanel';
+import DocumentHubModal from '@/components/research/DocumentHubModal';
+import ResearchMeetRoom from '@/components/research/ResearchMeetRoom';
+import {
+  AdminDashboardModal,
+  CollectionsWorkflowModal,
+  ExportApprovalModal,
+  SettingsModal,
+} from '@/components/research/WorkspaceModals';
+import { BACKEND_URL, ResearchAPI, streamResearchQuery } from '@/lib/api';
+import {
+  AgentStepTrace,
+  AnswerStyle,
+  ResearchMessage,
+  ResearchMode,
+  ResearchThreadSummary,
+  SearchFilters,
+  SourceItem,
+  UploadedDocument,
+  UserPreferences,
+} from '@/types/research';
 
 const OrbScene = dynamic(() => import('@/components/ParticleOrb/OrbScene'), { ssr: false });
 
-function HomeContent() {
-  const searchParams = useSearchParams();
-  const urlId = searchParams.get('id');
-  
-  const [appPhase, setAppPhase] = useState<'LANDING' | 'DASHBOARD'>('LANDING');
-  const [activeIncidentId, setActiveIncidentId] = useState<string | null>(urlId);
-  const [roomState, setRoomState] = useState<'IDLE' | 'LISTENING' | 'PAUSED'>('IDLE');
-  const [isAgoraAILoading, setIsAgoraAILoading] = useState(false);
+interface BrowserSpeechRecognition extends EventTarget {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onend: (() => void) | null;
+  onerror: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
 
-  const summonAgoraAI = async () => {
-    setIsAgoraAILoading(true);
-    try {
-      const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8000';
-      const res = await fetch(`${backendUrl}/api/agora/start-agent`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ channel_name: activeIncidentId })
-      });
-      const data = await res.json();
-      if (!res.ok || data.error) {
-        const errMsg = data.error || data.detail || JSON.stringify(data);
-        alert('Failed to summon Agora AI: ' + errMsg);
-      } else {
-        alert('Agora Conversational AI has joined the channel!');
-      }
-    } catch (e) {
-      alert('Error summoning Agora AI');
-    }
-    setIsAgoraAILoading(false);
-  };
-  
-  const [enableTextIllusion, setEnableTextIllusion] = useState(false);
-  const [isAdmin, setIsAdmin] = useState(false);
-  const [showGlobalLog, setShowGlobalLog] = useState(false);
-  const [showParticipants, setShowParticipants] = useState(false);
-  const [isAudioExpanded, setIsAudioExpanded] = useState(false);
-  const [audioSearch, setAudioSearch] = useState('');
-  const { user, loading, logout } = useAuth();
+const DEFAULT_PREFS: UserPreferences = {
+  tone: 'analytical',
+  response_length: 'balanced',
+  language: 'auto',
+  favorite_sources: ['arxiv.org', 'wikipedia.org'],
+  default_mode: 'standard',
+  provider: 'auto',
+  memory_enabled: true,
+  theme: 'dark',
+};
+
+const DEFAULT_FILTERS: SearchFilters = {
+  date_range: 'any',
+  source_type: 'all',
+  domains: [],
+  language: 'auto',
+  min_credibility: 0,
+};
+
+const RESEARCH_MODES: { value: ResearchMode; label: string }[] = [
+  { value: 'standard', label: 'Standard Search' },
+  { value: 'deep_research', label: 'Deep Research' },
+  { value: 'literature_review', label: 'Literature Review' },
+  { value: 'market_research', label: 'Market Research' },
+  { value: 'competitor_analysis', label: 'Competitor Analysis' },
+  { value: 'swot', label: 'SWOT Analysis' },
+  { value: 'pros_cons', label: 'Pros & Cons' },
+  { value: 'timeline', label: 'Timeline' },
+  { value: 'trend_analysis', label: 'Trend Analysis' },
+  { value: 'website_compare', label: 'Compare Websites' },
+];
+
+const ANSWER_STYLES: { value: AnswerStyle; label: string }[] = [
+  { value: 'balanced', label: 'Balanced' },
+  { value: 'short', label: 'Short' },
+  { value: 'detailed', label: 'Detailed' },
+  { value: 'bullets', label: 'Bullet Points' },
+  { value: 'step_by_step', label: 'Step-by-Step' },
+  { value: 'summary', label: 'Summary' },
+  { value: 'compare', label: 'Compare' },
+  { value: 'table', label: 'Table' },
+  { value: 'code', label: 'Code' },
+  { value: 'math', label: 'Math / LaTeX' },
+  { value: 'simplify', label: 'Simplify' },
+  { value: 'eli5', label: 'ELI5' },
+];
+
+const STARTER_PROMPTS: { tag: string; title: string; query: string; mode: ResearchMode; style: AnswerStyle }[] = [
+  {
+    tag: 'DEEP RESEARCH',
+    title: 'Solid-State vs LFP EV Adoption by 2028',
+    query: 'Compare solid-state batteries vs lithium-iron-phosphate (LFP) EV adoption by 2028',
+    mode: 'deep_research',
+    style: 'compare',
+  },
+  {
+    tag: 'ARXIV + OPENALEX',
+    title: 'Test-Time Compute Scaling in Reasoning LLMs',
+    query: 'Recent breakthroughs in test-time compute scaling and reasoning LLMs site:arxiv.org',
+    mode: 'literature_review',
+    style: 'detailed',
+  },
+  {
+    tag: 'SWOT MATRIX',
+    title: 'AI Coding Agents Competitive Moat Analysis',
+    query: 'AI coding agents developer tools market landscape and competitive moat SWOT analysis',
+    mode: 'swot',
+    style: 'table',
+  },
+  {
+    tag: 'MATH + CODE',
+    title: 'Reciprocal Rank Fusion vs Cosine Similarity',
+    query: 'Explain Reciprocal Rank Fusion (RRF) vs Cosine Similarity mathematically with Python code',
+    mode: 'standard',
+    style: 'math',
+  },
+];
+
+const QUICK_OPERATORS = ['site:arxiv.org', 'filetype:pdf', 'after:2025', '"exact match"'];
+
+export default function SutradharObservatoryPage() {
+  const { user, loading: authLoading, logout } = useAuth();
   const [showAuthModal, setShowAuthModal] = useState(false);
-  const [hasJoined, setHasJoined] = useState(false);
-  const [isTextVisible, setIsTextVisible] = useState(false);
+  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
 
-  // Auto-join logic if URL ID is present
+  // Theme & Architectural Layout State
+  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [showOrbPod, setShowOrbPod] = useState(true);
+  const [workspaceView, setWorkspaceView] = useState<'solo' | 'room'>('solo');
+  const [initialRoomId, setInitialRoomId] = useState<string | null>(null);
+
+  // Research Threads & Messages
+  const [threads, setThreads] = useState<ResearchThreadSummary[]>([]);
+  const [historySearch, setHistorySearch] = useState('');
+  const [bookmarkedOnly, setBookmarkedOnly] = useState(false);
+  const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<ResearchMessage[]>([]);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameText, setRenameText] = useState('');
+
+  // Composer & Controls
+  const [queryInput, setQueryInput] = useState('');
+  const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [researchMode, setResearchMode] = useState<ResearchMode>('standard');
+  const [answerStyle, setAnswerStyle] = useState<AnswerStyle>('balanced');
+  const [filters, setFilters] = useState<SearchFilters>(DEFAULT_FILTERS);
+  const [domainFilterText, setDomainFilterText] = useState('');
+  const [compareUrlsText, setCompareUrlsText] = useState('');
+  const [showFilters, setShowFilters] = useState(false);
+  const [providerOverride, setProviderOverride] = useState<string>('auto');
+
+  // Streaming Progress
+  const [isSearching, setIsSearching] = useState(false);
+  const [liveTrace, setLiveTrace] = useState<AgentStepTrace[]>([]);
+  const [liveSources, setLiveSources] = useState<SourceItem[]>([]);
+  const [liveAnswer, setLiveAnswer] = useState('');
+  const [highlightedSourceId, setHighlightedSourceId] = useState<number | null>(null);
+  const [inspectedMsgId, setInspectedMsgId] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  // Voice & TTS
+  const [isVoiceListening, setIsVoiceListening] = useState(false);
+  const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
+  const speechRecRef = useRef<BrowserSpeechRecognition | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  // Documents, Prefs, Modals
+  const [documents, setDocuments] = useState<UploadedDocument[]>([]);
+  const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
+  const [prefs, setPrefs] = useState<UserPreferences>(DEFAULT_PREFS);
+  const [openModal, setOpenModal] = useState<null | 'docs' | 'collections' | 'settings' | 'admin' | 'export'>(null);
+  const [toastMsg, setToastMsg] = useState('');
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  const flashToast = (msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(''), 3000);
+  };
+
   useEffect(() => {
-    if (urlId && !loading) {
-      if (!user) {
-        setShowAuthModal(true);
-      } else if (!hasJoined) {
-        setHasJoined(true);
-        setAppPhase('DASHBOARD');
-        setRoomState('LISTENING');
-        // Silent join intercept
-        fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8000'}/api/analyze`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ 
-            incident_id: urlId,
-            transcript: [{
-              speaker: user.displayName || user.email?.split('@')[0] || "Operator",
-              timestamp: new Date().toLocaleTimeString("en-US", { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" }),
-              text: "joined the session"
-            }]
-          })
-        }).catch(() => {});
-      }
-    }
-  }, [urlId, user, loading, hasJoined]);
+    const root = document.documentElement;
+    if (theme === 'dark') root.classList.add('dark');
+    else root.classList.remove('dark');
+  }, [theme]);
 
-  // Auth enforcement for anything other than LANDING
-  useEffect(() => {
-    if (!loading && !user && appPhase !== 'LANDING') {
-      setShowAuthModal(true);
-    }
-  }, [user, loading, appPhase]);
-
-  useEffect(() => {
-    if (activeIncidentId && typeof window !== 'undefined') {
-      setIsAdmin(localStorage.getItem(`admin_for_${activeIncidentId}`) === 'true');
-    }
-  }, [activeIncidentId]);
-  
-  // Visual audio bouncing
-  const { amplitude } = useAudioAnalyzer(roomState === 'LISTENING');
-  
-  // Agora session for Voice transmission + Local STT
-  useAgoraSession({
-    isActive: roomState === 'LISTENING',
-    channelName: activeIncidentId || '',
-    onSentenceComplete: async (text) => {
-      if (!activeIncidentId || !user) return;
-      
-      const entry = {
-        speaker: user.displayName || user.email?.split('@')[0] || "Operator",
-        timestamp: new Date().toLocaleTimeString("en-US", { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" }),
-        text
-      };
-
-      try {
-        await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8000'}/api/analyze`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ 
-            incident_id: activeIncidentId,
-            transcript: [entry] 
-          })
-        });
-      } catch (e) {
-        console.error("Failed to send transcript", e);
-      }
-    }
-  });
-
-  // Connect to the FastAPI backend using the selected incident ID
-  const { state: aiData } = useAIEvents(activeIncidentId || '', roomState !== 'IDLE');
-  
-  // Derived state for Orb
-  const orbState = roomState === 'IDLE' ? 0 : (roomState === 'PAUSED' ? 3 : 2);
-
-  const uiRef = useRef<HTMLDivElement>(null);
-
-  const handleToggleParticleText = async () => {
-    if (!activeIncidentId) return;
-    const newVal = !(aiData?.is_particle_text_enabled ?? enableTextIllusion);
-    setEnableTextIllusion(newVal); // optimistic
+  const loadThreads = useCallback(async () => {
     try {
-      await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8000'}/api/incidents/${activeIncidentId}/settings`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ is_particle_text_enabled: newVal })
-      });
-    } catch (e) {
-      console.error(e);
+      const res = await ResearchAPI.listThreads(historySearch, bookmarkedOnly);
+      setThreads(res.threads);
+    } catch {
+      // Backend warming up
+    }
+  }, [historySearch, bookmarkedOnly]);
+
+  const loadDocuments = useCallback(async () => {
+    try {
+      const res = await ResearchAPI.listDocuments();
+      setDocuments(res.documents);
+    } catch {
+      // Ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!user) {
+      setThreads([]);
+      setDocuments([]);
+      return;
+    }
+    loadThreads();
+    loadDocuments();
+    ResearchAPI.getMe()
+      .then((me) => {
+        setPrefs(me.preferences);
+        if (me.preferences.theme) setTheme(me.preferences.theme);
+        if (me.preferences.provider) setProviderOverride(me.preferences.provider);
+      })
+      .catch(() => {});
+  }, [loadThreads, loadDocuments, user]);
+
+  useEffect(() => {
+    if (!user || queryInput.trim().length < 2 || isSearching) {
+      setSuggestions([]);
+      return;
+    }
+    const timer = setTimeout(() => {
+      ResearchAPI.suggest(queryInput)
+        .then((res) => setSuggestions(res.suggestions || []))
+        .catch(() => {});
+    }, 280);
+    return () => clearTimeout(timer);
+  }, [queryInput, isSearching, user]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (window.innerWidth < 1024) setInspectorOpen(false);
+    const params = new URLSearchParams(window.location.search);
+    const qParam = params.get('q');
+    const roomParam = params.get('room');
+    if (roomParam) {
+      setInitialRoomId(roomParam);
+      setWorkspaceView('room');
+    } else if (qParam) {
+      setQueryInput(qParam);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (user && showAuthModal) {
+      setShowAuthModal(false);
+      flashToast(`Signed in as ${user.displayName || user.email}`);
+    }
+  }, [user, showAuthModal]);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages.length, liveAnswer]);
+
+  const openThread = async (threadId: string) => {
+    abortRef.current?.abort();
+    setIsSearching(false);
+    setWorkspaceView('solo');
+    try {
+      const res = await ResearchAPI.getThread(threadId);
+      setActiveThreadId(res.thread.id);
+      setMessages(res.messages);
+      setInspectedMsgId(null);
+      setHighlightedSourceId(null);
+      setLiveAnswer('');
+      setLiveTrace([]);
+      setLiveSources([]);
+      setHistoryOpen(false);
+    } catch {
+      flashToast('Could not load conversation');
     }
   };
 
-  const togglePause = () => {
-    if (roomState === 'LISTENING') setRoomState('PAUSED');
-    else setRoomState('LISTENING');
+  const startNewSearch = () => {
+    abortRef.current?.abort();
+    setWorkspaceView('solo');
+    setActiveThreadId(null);
+    setMessages([]);
+    setInspectedMsgId(null);
+    setHighlightedSourceId(null);
+    setLiveAnswer('');
+    setLiveTrace([]);
+    setLiveSources([]);
+    setIsSearching(false);
+    setQueryInput('');
+    setHistoryOpen(false);
   };
 
-  const stopSession = () => {
-    setRoomState('IDLE');
-    window.location.href = '/'; 
-  };
+  const executeResearch = async (
+    customQuery?: string,
+    overrideMode?: ResearchMode,
+    overrideStyle?: AnswerStyle
+  ) => {
+    const q = (customQuery ?? queryInput).trim();
+    if (!q || isSearching) return;
 
-  const filteredTranscript = aiData?.transcript?.filter(t => t.text !== 'joined the session' && t.text !== 'left the session') || [];
-  const latestTranscriptText = filteredTranscript.length > 0
-    ? filteredTranscript[filteredTranscript.length - 1].text
-    : "";
+    const modeToUse = overrideMode ?? researchMode;
+    const styleToUse = overrideStyle ?? answerStyle;
+    const domains = domainFilterText.split(',').map((s) => s.trim()).filter(Boolean);
+    const compareUrls = compareUrlsText.split(/[\n,]/).map((s) => s.trim()).filter(Boolean);
 
-  const [displayText, setDisplayText] = useState("");
-  const [showParticleText, setShowParticleText] = useState(true);
-  const [activeTextSource, setActiveTextSource] = useState<'NONE' | 'USER' | 'AI'>('NONE');
-  const isNormalEnabled = aiData?.is_particle_text_enabled ?? enableTextIllusion;
+    setShowSuggestions(false);
+    setIsSearching(true);
+    setLiveTrace([]);
+    setLiveSources([]);
+    setLiveAnswer('');
+    setInspectedMsgId(null);
+    if (!customQuery) setQueryInput('');
 
-  // Update displayed text when transcript changes
-  useEffect(() => {
-    if (latestTranscriptText && isNormalEnabled) {
-      setDisplayText(latestTranscriptText);
-      setActiveTextSource('USER');
-    }
-  }, [latestTranscriptText, isNormalEnabled]);
+    const optimisticUserMsg: ResearchMessage = {
+      id: `tmp_u_${Date.now()}`,
+      thread_id: activeThreadId || 'pending',
+      role: 'user',
+      content: q,
+      citations: [],
+      agent_trace: [],
+      related_questions: [],
+    };
+    setMessages((prev) => [...prev, optimisticUserMsg]);
 
-  // Handle AI Response Text-To-Speech and Display
-  useEffect(() => {
-    if (aiData?.ai_response) {
-      const responseText = aiData.ai_response;
-      const audio = new Audio(`${process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8000'}/api/tts?text=${encodeURIComponent(responseText)}`);
-      
-      let subtitleInterval: NodeJS.Timeout;
+    const controller = new AbortController();
+    abortRef.current = controller;
 
-      let animationFrameId: number;
+    let currentThreadId = activeThreadId;
+    let streamedText = '';
+    let streamedSources: SourceItem[] = [];
 
-      // Synchronize Particle Text using full sentences to allow particles to assemble
-      if (showParticleText) {
-        // Split by punctuation to create sentence chunks, fallback to whole text if no punctuation
-        const sentences = responseText.match(/[^.!?]+[.!?]+/g) || [responseText];
-        const totalChars = responseText.length;
-        
-        let lastSentence = "";
-
-        const syncSubtitles = () => {
-          if (audio.duration) {
-            const progress = audio.currentTime / audio.duration;
-            const targetCharCount = progress * totalChars;
-            
-            // Find which sentence we are currently speaking based on character progression
-            let charAccumulator = 0;
-            let currentSentence = sentences[0];
-            for (const sentence of sentences) {
-              charAccumulator += sentence.length;
-              if (targetCharCount <= charAccumulator) {
-                currentSentence = sentence;
-                break;
-              }
-            }
-            
-            // Only update state if the sentence changed to prevent React re-renders
-            if (currentSentence !== lastSentence) {
-              lastSentence = currentSentence;
-              setDisplayText(currentSentence.trim());
-              setActiveTextSource('AI');
-            }
-          }
-          
-          if (!audio.paused && !audio.ended) {
-            animationFrameId = requestAnimationFrame(syncSubtitles);
-          }
-        };
-
-        audio.onplay = () => {
-          animationFrameId = requestAnimationFrame(syncSubtitles);
-        };
-        
-        audio.onended = () => {
-          setTimeout(() => setDisplayText(""), 2000);
-        };
+    try {
+      await streamResearchQuery(
+        {
+          query: q,
+          thread_id: activeThreadId,
+          research_mode: modeToUse,
+          answer_style: styleToUse,
+          filters: { ...filters, domains },
+          document_ids: selectedDocIds,
+          provider_override: providerOverride,
+          urls_to_compare: compareUrls,
+          language: prefs.language,
+        },
+        {
+          onMeta: (m) => {
+            currentThreadId = m.thread_id;
+            setActiveThreadId(m.thread_id);
+          },
+          onTrace: (t) => setLiveTrace((prev) => [...prev, t]),
+          onSources: (srcs) => {
+            streamedSources = srcs;
+            setLiveSources(srcs);
+          },
+          onToken: (tok) => {
+            streamedText += tok;
+            setLiveAnswer(streamedText);
+          },
+          onComplete: (comp) => {
+            const assistantMsg: ResearchMessage = {
+              id: comp.message_id,
+              thread_id: comp.thread_id,
+              role: 'assistant',
+              content: streamedText,
+              citations: streamedSources,
+              epistemic: comp.epistemic,
+              knowledge_graph: comp.knowledge_graph,
+              chart_data: comp.chart_data,
+              related_questions: comp.related_questions,
+              agent_trace: comp.trace,
+              model_used: comp.model_used,
+              tokens_used: comp.tokens_used,
+            };
+            setMessages((prev) => [...prev, assistantMsg]);
+            setLiveAnswer('');
+            setLiveTrace([]);
+            loadThreads();
+          },
+        },
+        controller.signal
+      );
+    } catch (err) {
+      if ((err as Error).name !== 'AbortError') {
+        flashToast(`Research error: ${(err as Error).message}`);
       }
-
-      audio.play().catch(e => console.error("Audio playback failed", e));
-
-      return () => {
-        if (subtitleInterval) clearInterval(subtitleInterval);
-        if (animationFrameId) cancelAnimationFrame(animationFrameId);
-        audio.pause();
-      };
+      if (currentThreadId) setActiveThreadId(currentThreadId);
+    } finally {
+      setIsSearching(false);
     }
-  }, [aiData?.ai_response, showParticleText]);
+  };
 
-  return (
-    <main className="relative w-screen h-screen overflow-hidden bg-black font-sans selection:bg-white selection:text-black">
-      <style dangerouslySetInnerHTML={{__html: `
-        @keyframes slideUp {
-          0% { transform: translateY(100%); }
-          100% { transform: translateY(0); }
-        }
-        @keyframes fadeIn {
-          0% { opacity: 0; }
-          100% { opacity: 1; }
-        }
-        .animate-slide-up {
-          animation: slideUp 1.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-        }
-        .animate-fade-in {
-          animation: fadeIn 1.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-          opacity: 0;
-        }
-      `}} />
+  const toggleVoiceSearch = () => {
+    if (isVoiceListening) {
+      speechRecRef.current?.stop();
+      setIsVoiceListening(false);
+      return;
+    }
+    const win = window as unknown as {
+      SpeechRecognition?: new () => BrowserSpeechRecognition;
+      webkitSpeechRecognition?: new () => BrowserSpeechRecognition;
+    };
+    const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      flashToast('Voice input requires Chrome or Edge Web Speech support.');
+      return;
+    }
+    const rec = new SpeechRec();
+    rec.continuous = false;
+    rec.interimResults = true;
+    rec.lang = prefs.language && prefs.language !== 'auto' ? prefs.language : 'en-US';
+    rec.onresult = (event) => {
+      let transcript = '';
+      for (let i = 0; i < event.results.length; i++) {
+        transcript += event.results[i][0].transcript;
+      }
+      setQueryInput(transcript);
+    };
+    rec.onend = () => setIsVoiceListening(false);
+    rec.onerror = () => setIsVoiceListening(false);
+    speechRecRef.current = rec;
+    setIsVoiceListening(true);
+    rec.start();
+  };
 
-      {/* 3D Canvas Layer */}
-      <div className="absolute inset-0 z-0 pointer-events-none opacity-80">
-        <OrbScene audioAmplitude={amplitude} aiState={orbState} isTextVisible={isTextVisible} />
+  const speakAnswer = async (msg: ResearchMessage) => {
+    if (speakingMsgId === msg.id) {
+      audioRef.current?.pause();
+      window.speechSynthesis?.cancel();
+      setSpeakingMsgId(null);
+      return;
+    }
+    const cleanText = msg.content.replace(/\[\d+(?:,\s*p\.\d+)?\]/g, '').replace(/[#*`]/g, '').slice(0, 900);
+    setSpeakingMsgId(msg.id);
+
+    const speakFallbackBrowser = () => {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(cleanText);
+        utter.onend = () => setSpeakingMsgId(null);
+        utter.onerror = () => setSpeakingMsgId(null);
+        window.speechSynthesis.speak(utter);
+      } else {
+        setSpeakingMsgId(null);
+      }
+    };
+
+    try {
+      const url = `${BACKEND_URL}/api/tts/?text=${encodeURIComponent(cleanText)}`;
+      const audio = new Audio(url);
+      audioRef.current = audio;
+      audio.onended = () => setSpeakingMsgId(null);
+      audio.onerror = speakFallbackBrowser;
+      await audio.play();
+    } catch {
+      speakFallbackBrowser();
+    }
+  };
+
+  const latestAssistant = useMemo(() => {
+    if (inspectedMsgId) {
+      const found = messages.find((m) => m.id === inspectedMsgId && m.role === 'assistant');
+      if (found) return found;
+    }
+    return [...messages].reverse().find((m) => m.role === 'assistant');
+  }, [messages, inspectedMsgId]);
+
+  const inspectorSources = isSearching && liveSources.length ? liveSources : latestAssistant?.citations || [];
+  const activeThreadTitle = threads.find((t) => t.id === activeThreadId)?.title || messages[0]?.content || 'Observatory';
+
+  // AI orb state: 0 idle, 1 voice, 2 searching/thinking, 3 speaking
+  const orbState = isVoiceListening ? 1 : isSearching ? 2 : speakingMsgId ? 3 : 0;
+  const orbStatusLabel =
+    orbState === 1 ? 'VOICE CAPTURE' : orbState === 2 ? 'AGENT RESEARCHING' : orbState === 3 ? 'VOCALIZING' : 'NEURAL STANDBY';
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-[#030308] text-white flex flex-col items-center justify-center gap-4">
+        <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-violet-600 via-indigo-600 to-cyan-500 flex items-center justify-center animate-pulse shadow-lg shadow-violet-600/30">
+          <Orbit className="w-5 h-5 text-white" />
+        </div>
+        <span className="text-xs font-mono uppercase tracking-widest text-white/50">
+          Initializing Sutradhar OS...
+        </span>
       </div>
-
-      {/* Particle Text Overlay — solid readable text with particle illusion */}
-      {appPhase === 'DASHBOARD' && (
-        <ParticleTextOverlay
-          text={displayText}
-          enabled={
-            (isNormalEnabled && activeTextSource === 'USER') || 
-            (showParticleText && activeTextSource === 'AI')
-          }
-          onVisibilityChange={setIsTextVisible}
-        />
-      )}
-
-      {appPhase === 'LANDING' && (
-        <div className="absolute inset-0 z-10 overflow-y-auto custom-scroll pointer-events-auto scroll-smooth">
-          
-          {/* SECTION 1: HERO */}
-          <div className="min-h-screen w-full flex flex-col relative z-10">
-            
-            {/* Cinematic Readability Overlays */}
-            
-            <div className="absolute top-1/2 left-1/4 -translate-x-1/4 -translate-y-1/2 w-[800px] h-[6000px] bg-black/30 blur-[120px] rounded-full pointer-events-none z-0" />
-
-            {/* Navigation */}
-            <nav className="w-full flex justify-between items-center p-8 md:px-16 animate-fade-in relative z-10" style={{animationDelay: '0.5s'}}>
-              <div className="text-white text-xs font-bold tracking-[0.3em] flex items-center gap-4">
-                <div className="w-1.5 h-1.5 bg-white rounded-full animate-pulse" />
-                SUTRADHAR
-              </div>
-              <div className="flex items-center gap-12 text-white/50 text-[10px] font-medium tracking-[0.2em] uppercase hidden md:flex">
-                <a href="/manifesto" className="hover:text-white transition-colors">Manifesto</a>
-                <a href="/architecture" className="hover:text-white transition-colors">Architecture</a>
-                {user ? (
-                  <button onClick={logout} className="hover:text-white transition-colors flex items-center gap-2">
-                    <LogOut className="w-3 h-3" /> Logout
-                  </button>
-                ) : (
-                  <button onClick={() => setShowAuthModal(true)} className="hover:text-white transition-colors flex items-center gap-2">
-                    <User className="w-3 h-3" /> Login
-                  </button>
-                )}
-              </div>
-            </nav>
-
-            {/* Hero Content */}
-            <div className="flex-1 flex flex-col justify-center px-8 md:px-16 lg:px-24 relative z-10">
-              <h1 className="text-white font-black leading-[0.8] tracking-[-0.04em] uppercase" style={{ fontSize: 'clamp(4rem, 14vw, 10rem)' }}>
-                <div className="overflow-hidden pb-4"><div className="animate-slide-up" style={{animationDelay: '0.1s'}}>AUTONOMOUS</div></div>
-                <div className="overflow-hidden pb-4"><div className="animate-slide-up" style={{animationDelay: '0.2s'}}>INTELLIGENCE<span className="text-blue-100">.</span></div></div>
-              </h1>
-              <p className="text-white/60 max-w-2xl mt-8 text-sm md:text-base leading-relaxed tracking-wide animate-fade-in" style={{animationDelay: '0.5s'}}>
-                The AI copilot for high-stakes incident response. Sutradhar joins your war rooms, perfectly segregates chaotic multi-topic conversations, extracts critical facts, and summons conversational AI directly into the grid.
-              </p>
-              
-              <div className="mt-12 ml-2 animate-fade-in" style={{animationDelay: '0.8s'}}>
-                <a 
-                  href="/dashboard"
-                  className="inline-block group relative overflow-hidden bg-white text-black font-bold uppercase tracking-[0.2em] text-[10px] px-12 py-5 rounded-full hover:scale-105 transition-all duration-500"
-                >
-                  <span className="relative z-10">Initialize Platform</span>
-                  <div className="absolute inset-0 h-full w-0 bg-blue-500 transition-all duration-500 ease-out group-hover:w-full z-0 group-hover:bg-blue-500"></div>
-                </a>
-              </div>
-            </div>
-            
-            <div className="absolute bottom-10 left-8 md:left-16 flex items-center gap-16 text-white/30 text-[10px] font-mono tracking-[0.2em] animate-fade-in z-10" style={{animationDelay: '1.2s'}}>
-              <div>V2.0.0 // PRODUCTION</div>
-              <div className="hidden md:block">STATUS: OPTIMAL</div>
-            </div>
-            
-            {/* Scroll Indicator */}
-            <div className="absolute bottom-10 right-8 md:right-16 flex flex-col items-center gap-2 animate-fade-in z-10" style={{animationDelay: '2s'}}>
-              <div className="text-white/30 text-[8px] tracking-[0.3em] uppercase rotate-90 origin-right mb-8">Scroll</div>
-              <div className="w-px h-16 bg-gradient-to-b from-white/30 to-transparent"></div>
-            </div>
-          </div>
-
-          {/* SECTION 2: THE NEURAL ENGINE */}
-          <div className="min-h-screen w-full flex items-center px-8 md:px-16 lg:px-24 relative">
-            <div className="w-full max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-16 items-center">
-              <div>
-                <h2 className="text-white/30 font-mono text-xs tracking-[0.3em] uppercase mb-4 flex items-center gap-3">
-                  <span className="w-8 h-px bg-white/30"></span> System Architecture
-                </h2>
-                <h3 className="text-white text-4xl md:text-6xl font-bold tracking-tight mb-8">
-                  Flawless Semantic <br/><span className="text-blue-400">Segregation.</span>
-                </h3>
-                <p className="text-white/50 text-sm md:text-base leading-relaxed mb-8">
-                  Standard bots summarize entire meetings into one block of text. Sutradhar is different. It streams live audio data through a custom Gemini 3.5 pipeline, dynamically separating simultaneous conversations.
-                </p>
-                <p className="text-white/50 text-sm md:text-base leading-relaxed">
-                  If 10 engineers are talking over each other about a database crash, a security breach, and lunch plans—Sutradhar ignores the lunch, and perfectly extracts the Risks, Facts, and Actions for both incidents independently.
-                </p>
-              </div>
-              
-              <div className="grid grid-cols-2 gap-4">
-                {/* CARD 1: FACTS */}
-                <div className="group relative bg-white/5 backdrop-blur-xl border border-white/30 rounded-3xl p-6 aspect-square flex flex-col justify-end hover:bg-white/10 transition-colors overflow-hidden">
-                  <div className="absolute inset-0 opacity-60 group-hover:opacity-100 transition-opacity duration-700 flex items-center justify-center pointer-events-none">
-                    <svg viewBox="0 0 100 100" className="w-[150%] h-[150%] animate-[spin_60s_linear_infinite]">
-                      <defs>
-                        <linearGradient id="grad-green" x1="0%" y1="0%" x2="100%" y2="100%">
-                          <stop offset="0%" stopColor="#4ade80" stopOpacity="0.8" />
-                          <stop offset="100%" stopColor="#166534" stopOpacity="0.1" />
-                        </linearGradient>
-                      </defs>
-                      <circle cx="50" cy="50" r="30" fill="none" stroke="url(#grad-green)" strokeWidth="0.5" strokeDasharray="2, 4" />
-                      <circle cx="50" cy="50" r="40" fill="none" stroke="url(#grad-green)" strokeWidth="0.2" />
-                      <path d="M20,50 Q35,20 50,50 T80,50" fill="none" stroke="url(#grad-green)" strokeWidth="1" />
-                      <path d="M50,20 Q20,35 50,50 T50,80" fill="none" stroke="url(#grad-green)" strokeWidth="0.5" />
-                      <circle cx="50" cy="50" r="2" fill="#4ade80" />
-                      <circle cx="35" cy="35" r="1.5" fill="#4ade80" />
-                      <circle cx="65" cy="65" r="1.5" fill="#4ade80" />
-                      <circle cx="20" cy="50" r="1" fill="#4ade80" />
-                      <circle cx="80" cy="50" r="1" fill="#4ade80" />
-                    </svg>
-                  </div>
-                  <div className="relative z-10">
-                    <h4 className="text-green-400 font-mono text-xs uppercase mb-2">Extraction</h4>
-                    <div className="text-white text-xl font-medium tracking-wide">Verified Facts</div>
-                  </div>
-                </div>
-
-                {/* CARD 2: RISKS */}
-                <div className="group relative bg-white/5 backdrop-blur-xl border border-white/30 rounded-3xl p-6 aspect-square flex flex-col justify-end hover:bg-white/10 transition-colors translate-y-8 overflow-hidden">
-                  <div className="absolute inset-0 opacity-60 group-hover:opacity-100 transition-opacity duration-700 flex items-center justify-center pointer-events-none">
-                    <svg viewBox="0 0 100 100" className="w-[120%] h-[120%] animate-pulse">
-                      <defs>
-                        <radialGradient id="grad-red" cx="50%" cy="50%" r="50%">
-                          <stop offset="0%" stopColor="#f87171" stopOpacity="0.6" />
-                          <stop offset="100%" stopColor="#7f1d1d" stopOpacity="0" />
-                        </radialGradient>
-                      </defs>
-                      <path d="M10,50 L30,50 L40,20 L60,80 L70,50 L90,50" fill="none" stroke="#f87171" strokeWidth="1" strokeLinejoin="round" />
-                      <path d="M10,60 L35,60 L45,30 L55,90 L65,60 L90,60" fill="none" stroke="#f87171" strokeWidth="0.3" strokeLinejoin="round" opacity="0.5" />
-                      <circle cx="50" cy="50" r="40" fill="url(#grad-red)" />
-                    </svg>
-                  </div>
-                  <div className="relative z-10">
-                    <h4 className="text-red-400 font-mono text-xs uppercase mb-2">Detection</h4>
-                    <div className="text-white text-xl font-medium tracking-wide">Critical Risks</div>
-                  </div>
-                </div>
-
-                {/* CARD 3: ACTIONS */}
-                <div className="group relative bg-white/5 backdrop-blur-xl border border-white/30 rounded-3xl p-6 aspect-square flex flex-col justify-end hover:bg-white/10 transition-colors overflow-hidden">
-                  <div className="absolute inset-0 opacity-60 group-hover:opacity-100 transition-opacity duration-700 flex items-center justify-center pointer-events-none">
-                    <svg viewBox="0 0 100 100" className="w-[140%] h-[140%] animate-[spin_40s_linear_infinite_reverse]">
-                      <defs>
-                        <linearGradient id="grad-blue" x1="0%" y1="100%" x2="100%" y2="0%">
-                          <stop offset="0%" stopColor="#60a5fa" stopOpacity="0.8" />
-                          <stop offset="100%" stopColor="#1e3a8a" stopOpacity="0.1" />
-                        </linearGradient>
-                      </defs>
-                      <polygon points="50,10 90,30 90,70 50,90 10,70 10,30" fill="none" stroke="url(#grad-blue)" strokeWidth="0.5" />
-                      <polygon points="50,20 75,35 75,65 50,80 25,65 25,35" fill="none" stroke="url(#grad-blue)" strokeWidth="1" />
-                      <line x1="50" y1="10" x2="50" y2="90" stroke="url(#grad-blue)" strokeWidth="0.2" />
-                      <line x1="10" y1="30" x2="90" y2="70" stroke="url(#grad-blue)" strokeWidth="0.2" />
-                      <line x1="10" y1="70" x2="90" y2="30" stroke="url(#grad-blue)" strokeWidth="0.2" />
-                      <circle cx="50" cy="50" r="8" fill="none" stroke="#60a5fa" strokeWidth="1" />
-                    </svg>
-                  </div>
-                  <div className="relative z-10">
-                    <h4 className="text-blue-400 font-mono text-xs uppercase mb-2">Resolution</h4>
-                    <div className="text-white text-xl font-medium tracking-wide">Action Items</div>
-                  </div>
-                </div>
-
-                {/* CARD 4: TIMELINE */}
-                <div className="group relative bg-white/5 backdrop-blur-xl border border-white/30 rounded-3xl p-6 aspect-square flex flex-col justify-end hover:bg-white/10 transition-colors translate-y-8 overflow-hidden">
-                  <div className="absolute inset-0 opacity-60 group-hover:opacity-100 transition-opacity duration-700 flex items-center justify-center pointer-events-none">
-                    <svg viewBox="0 0 100 100" className="w-[130%] h-[130%]">
-                      <defs>
-                        <linearGradient id="grad-purple" x1="0%" y1="0%" x2="0%" y2="100%">
-                          <stop offset="0%" stopColor="#c084fc" stopOpacity="0.1" />
-                          <stop offset="50%" stopColor="#c084fc" stopOpacity="0.8" />
-                          <stop offset="100%" stopColor="#581c87" stopOpacity="0.1" />
-                        </linearGradient>
-                      </defs>
-                      <path d="M20,0 C40,40 20,60 40,100" fill="none" stroke="url(#grad-purple)" strokeWidth="0.5" />
-                      <path d="M40,0 C60,40 40,60 60,100" fill="none" stroke="url(#grad-purple)" strokeWidth="1" />
-                      <path d="M60,0 C80,40 60,60 80,100" fill="none" stroke="url(#grad-purple)" strokeWidth="0.5" />
-                      <circle cx="48" cy="50" r="3" fill="#c084fc" />
-                      <circle cx="52" cy="70" r="2" fill="#c084fc" />
-                      <circle cx="48" cy="30" r="2" fill="#c084fc" />
-                    </svg>
-                  </div>
-                  <div className="relative z-10">
-                    <h4 className="text-purple-400 font-mono text-xs uppercase mb-2">Chronology</h4>
-                    <div className="text-white text-xl font-medium tracking-wide">Event Timeline</div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* SECTION 3: VOICE AI */}
-          <div className="min-h-screen w-full flex items-center px-8 md:px-16 lg:px-24 relative">
-            <div className="w-full max-w-7xl mx-auto flex flex-col items-center text-center">
-              <h3 className="text-white text-5xl md:text-7xl font-black tracking-tighter mb-8 max-w-4xl">
-                MEET <span className="text-blue-500">SUTRA.</span>
-              </h3>
-              <p className="text-white/60 text-base md:text-lg leading-relaxed max-w-2xl mx-auto mb-16">
-                Don't just read the dashboard. Click <span className="text-white font-mono bg-white/10 px-2 py-1 rounded">Summon AI</span> and Sutra will join your Google Meet voice channel instantly. Ask her questions out loud, and watch as her neural voice renders perfectly synced particle text across your screen.
-              </p>
-              
-              <a 
-                href="/dashboard"
-                className="inline-block group relative overflow-hidden bg-transparent border border-white/30 text-white font-bold uppercase tracking-[0.2em] text-[10px] px-16 py-6 rounded-full hover:border-white transition-all duration-500"
-              >
-                <span className="relative z-10">Deploy to War Room</span>
-                <div className="absolute inset-0 h-full w-0 bg-white transition-all duration-500 ease-out group-hover:w-full z-0 group-hover:bg-white mix-blend-difference"></div>
-              </a>
-            </div>
-          </div>
-
-          {showAuthModal && <AuthModal onCancel={() => {
-            setShowAuthModal(false);
-            if (!user && appPhase !== 'LANDING') {
-              setAppPhase('LANDING');
-              setActiveIncidentId(null);
-              window.history.pushState({}, '', '/');
-            }
-          }} />}
-        </div>
-      )}
-
-
-      {/* DASHBOARD UI Layer */}
-      {appPhase === 'DASHBOARD' && (
-        <div ref={uiRef} className="absolute inset-0 z-10 pointer-events-none flex flex-col animate-fade-in" style={{animationDelay: '0s'}}>
-          
-          {/* Top Header */}
-          <div className="w-full flex justify-between items-start p-8 md:px-12 pointer-events-auto">
-            {/* Left Section */}
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center gap-6">
-                <div className="text-white text-xs font-bold tracking-[0.3em] flex items-center gap-4">
-                  <div className="w-1.5 h-1.5 bg-white rounded-full" />
-                  SUTRADHAR {activeIncidentId && <span className="text-white/50"> // {activeIncidentId}</span>}
-                </div>
-              </div>
-              <Link 
-                href="/architecture"
-                className="text-left w-max text-[8px] uppercase tracking-[0.3em] font-bold text-white/30 hover:text-white transition-colors"
-              >
-                View Complete Architecture Log
-              </Link>
-            </div>
-            
-            {/* Right Section */}
-            <div className="flex items-center gap-6">
-              {user ? (
-                <>
-                  <Link 
-                    href="/dashboard"
-                    className="flex items-center gap-2 text-white/50 hover:text-white transition-colors"
-                  >
-                    <Activity className="w-4 h-4" />
-                    <span className="text-[10px] uppercase tracking-widest font-bold">Dashboard</span>
-                  </Link>
-                  <span className="text-white/30 text-[10px] tracking-widest uppercase">|</span>
-                  <span className="text-white/50 text-[10px] tracking-widest uppercase">
-                    {user.email?.split('@')[0]}
-                  </span>
-                  <button 
-                    onClick={logout}
-                    className="flex items-center gap-2 text-white/50 hover:text-white transition-colors"
-                  >
-                    <LogOut className="w-4 h-4" />
-                    <span className="text-[10px] uppercase tracking-widest font-bold">Logout</span>
-                  </button>
-                </>
-              ) : (
-                <button 
-                  onClick={() => setShowAuthModal(true)}
-                  className="flex items-center gap-2 text-white hover:text-blue-400 transition-colors"
-                >
-                  <User className="w-4 h-4" />
-                  <span className="text-[10px] uppercase tracking-widest font-bold">Sign In</span>
-                </button>
-              )}
-            </div>
-            
-            {roomState !== 'IDLE' && (
-              <div className="flex flex-col items-end gap-4">
-                <div className="flex items-center gap-8 bg-black/40 px-6 py-3 rounded-full border border-white/10 backdrop-blur-md">
-                  
-                  {/* Status Indicator */}
-                  <div className="flex items-center gap-2">
-                    {roomState === 'LISTENING' ? (
-                      <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse" />
-                    ) : (
-                      <span className="w-1.5 h-1.5 rounded-full bg-yellow-500" />
-                    )}
-                    <span className="text-white/70 text-[10px] tracking-[0.2em] uppercase font-bold">
-                      {roomState === 'LISTENING' ? 'Live' : 'Paused'}
-                    </span>
-                  </div>
-                  
-                  <div className="w-px h-3 bg-white/10" />
-
-                  {/* Participants */}
-                  <div 
-                    className="flex items-center gap-2 cursor-pointer group relative"
-                    onMouseEnter={() => setShowParticipants(true)}
-                    onMouseLeave={() => setShowParticipants(false)}
-                  >
-                    <Users className="w-3 h-3 text-white/40 group-hover:text-white transition-colors" />
-                    <span className="text-white text-[10px] tracking-[0.2em] uppercase font-mono font-bold">
-                      {aiData?.participants?.length || 1}
-                    </span>
-
-                    {showParticipants && aiData?.participants && (
-                      <div className="absolute top-full right-0 mt-4 bg-black/90 border border-white/10 rounded-xl p-5 min-w-[240px] shadow-2xl backdrop-blur-xl">
-                        <div className="text-[9px] text-white/30 uppercase tracking-[0.3em] mb-4 pb-3 border-b border-white/5 font-bold">Active Connections</div>
-                        <div className="space-y-4">
-                          {aiData.participants.map((p, i) => (
-                            <div key={i} className="flex items-center gap-3">
-                              <div className="w-6 h-6 rounded-full bg-white/10 flex items-center justify-center text-white text-[10px] font-bold uppercase">
-                                {p.charAt(0)}
-                              </div>
-                              <span className="text-xs text-white/80 font-medium tracking-wide uppercase">{p}</span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="w-px h-3 bg-white/10" />
-                  
-                  {/* Share Code */}
-                  <div className="flex items-center gap-2 cursor-pointer group" onClick={() => {
-                    navigator.clipboard.writeText(window.location.href);
-                    alert('Room link copied to clipboard!');
-                  }} title="Copy Room Link">
-                    <span className="text-white/30 text-[10px] tracking-[0.2em] uppercase font-bold">Code:</span>
-                    <span className="text-white/80 text-[10px] tracking-[0.2em] uppercase font-mono bg-white/5 px-2 py-1 rounded group-hover:bg-white group-hover:text-black transition-all">
-                      {activeIncidentId}
-                    </span>
-                  </div>
-
-                  {isAdmin && (
-                    <>
-                      <div className="w-px h-3 bg-white/10" />
-                      <div className="flex items-center gap-2 cursor-pointer group" onClick={handleToggleParticleText} title="Toggle Particle Text">
-                        <span className="text-white/30 text-[10px] tracking-[0.2em] uppercase font-bold">FX:</span>
-                        <span className={`text-[10px] tracking-[0.2em] uppercase font-mono px-2 py-1 rounded transition-all ${
-                          (aiData?.is_particle_text_enabled ?? enableTextIllusion) ? 'bg-blue-500/20 text-blue-400 border border-blue-500/50' : 'bg-white/5 text-white/50 border border-transparent hover:bg-white/10'
-                        }`}>
-                          {(aiData?.is_particle_text_enabled ?? enableTextIllusion) ? 'ON' : 'OFF'}
-                        </span>
-                      </div>
-                    </>
-                  )}
-                </div>
-                
-                {/* Controls */}
-                <div className="flex gap-2 items-center">
-                  <button 
-                    onClick={summonAgoraAI} 
-                    disabled={isAgoraAILoading}
-                    className="px-4 py-2 bg-blue-600/40 hover:bg-blue-600/80 rounded-full border border-blue-500/50 text-white/90 text-[10px] uppercase tracking-widest font-bold transition-all cursor-pointer z-50 backdrop-blur-md whitespace-nowrap"
-                    title="Summon Agora Conversational AI Agent"
-                  >
-                    {isAgoraAILoading ? 'Summoning...' : ''}
-                  </button>
-                  <div className="w-px h-6 bg-white/10 mx-2" />
-                  <button onClick={togglePause} className="p-3 bg-black/40 hover:bg-white/10 rounded-full border border-white/10 text-white/70 transition-all cursor-pointer z-50 backdrop-blur-md">
-                    {roomState === 'LISTENING' ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-                  </button>
-                  <button onClick={stopSession} className="p-3 bg-black/40 hover:bg-red-500/20 rounded-full border border-white/10 text-white/70 hover:text-red-400 transition-all cursor-pointer z-50 backdrop-blur-md">
-                    <Square className="w-3 h-3" />
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="flex-1 flex px-8 md:px-12 pb-12 relative">
-            <div className="w-1/3 min-w-[320px] h-full flex flex-col justify-end pb-8 pointer-events-auto">
-              
-              {/* Transcript */}
-              {roomState !== 'IDLE' && (
-                <div className={`transition-all duration-500 ease-out flex flex-col bg-black/40 backdrop-blur-xl rounded-3xl border border-white/10 overflow-hidden shadow-2xl ${
-                  isAudioExpanded 
-                    ? 'fixed inset-y-8 left-8 w-[calc(50vw-2rem)] z-50 h-[calc(100vh-4rem)]' 
-                    : 'w-full max-w-md h-32 cursor-pointer hover:border-white/30'
-                }`}
-                onClick={() => !isAudioExpanded && setIsAudioExpanded(true)}
-                >
-                  <div className="p-4 border-b border-white/5 flex items-center justify-between bg-white/5">
-                    <div className="flex items-center gap-3">
-                      <div className="w-2 h-2 bg-blue-500 rounded-full animate-pulse" />
-                      <span className="text-white/50 text-[10px] tracking-[0.3em] uppercase font-bold">Audio Stream</span>
-                    </div>
-                    {isAudioExpanded && (
-                      <button onClick={(e) => { e.stopPropagation(); setIsAudioExpanded(false); }} className="text-white/40 hover:text-white text-sm px-2 py-1 bg-white/5 rounded">MINIMIZE &times;</button>
-                    )}
-                  </div>
-                  
-                  {isAudioExpanded && (
-                    <div className="p-4 border-b border-white/5 bg-black/40">
-                      <input 
-                        type="text" 
-                        placeholder="Search intercepts..." 
-                        value={audioSearch}
-                        onChange={e => setAudioSearch(e.target.value)}
-                        className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2 text-white text-xs focus:outline-none focus:border-white/30"
-                      />
-                    </div>
-                  )}
-
-                  <div className={`flex-1 p-5 overflow-y-auto custom-scroll flex flex-col-reverse ${isAudioExpanded ? 'space-y-6' : 'space-y-2'}`}>
-                    {filteredTranscript.length > 0 ? (
-                      [...filteredTranscript]
-                        .filter(t => !audioSearch || t.text.toLowerCase().includes(audioSearch.toLowerCase()) || t.speaker.toLowerCase().includes(audioSearch.toLowerCase()))
-                        .reverse().map((t, i) => (
-                        <div key={i} className="text-sm">
-                          <span className="text-white/40 font-mono text-xs uppercase tracking-wider mr-3">{t.speaker}</span>
-                          <span className={`leading-relaxed font-light ${isAudioExpanded ? 'text-white/90 text-sm' : 'text-white/70 text-xs truncate block'}`}>{t.text}</span>
-                        </div>
-                      ))
-                    ) : (
-                      <div className="text-white/20 text-xs text-center font-light mt-4 tracking-wide">Awaiting voice transmission...</div>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="flex flex-col gap-4 w-full pointer-events-auto">
-              <IntelligenceDashboard state={aiData} />
-            </div>
-          </div>
-          
-          {roomState !== 'IDLE' && activeIncidentId && (
-            <AIChatbox 
-              incidentId={activeIncidentId} 
-              aiResponse={aiData?.ai_response} 
-              showParticleText={showParticleText}
-              onToggleParticleText={() => {
-                setShowParticleText(!showParticleText);
-                if (showParticleText) setDisplayText(""); // Clear it if turning off
-              }}
-            />
-          )}
-        </div>
-        )}
-
-        {/* Global Log Modal */}
-        {showGlobalLog && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center pointer-events-auto bg-black/80 backdrop-blur-2xl p-8 animate-fade-in">
-            <div className="bg-black border border-white/10 w-full max-w-5xl h-[80vh] rounded-3xl shadow-2xl flex flex-col overflow-hidden relative">
-              <div className="flex justify-between items-center p-8 border-b border-white/5">
-                <h2 className="text-white text-xl font-light tracking-widest uppercase">Global Log Archive</h2>
-                <button onClick={() => setShowGlobalLog(false)} className="text-white/50 hover:text-white text-2xl leading-none">&times;</button>
-              </div>
-              <div className="flex-1 overflow-y-auto p-8 space-y-12 custom-scroll">
-                
-                {/* Transcripts */}
-                <section>
-                  <h3 className="text-[10px] text-blue-500 font-bold uppercase tracking-[0.4em] mb-6">Raw Intercepts</h3>
-                  <div className="space-y-4 bg-white/5 p-6 rounded-xl border border-white/5">
-                    {aiData?.transcript?.map((t, i) => (
-                      <div key={i} className="flex gap-4 text-xs font-mono">
-                        <span className="text-white/40">{t.timestamp}</span>
-                        <span className="text-blue-400">[{t.speaker}]</span>
-                        <span className="text-white/80">{t.text}</span>
-                      </div>
-                    ))}
-                    {!aiData?.transcript?.length && <div className="text-white/30 text-xs">No intercepts recorded.</div>}
-                  </div>
-                </section>
-
-                {/* Facts */}
-                <section>
-                  <h3 className="text-[10px] text-green-500 font-bold uppercase tracking-[0.4em] mb-6">Verified Axioms</h3>
-                  <div className="space-y-4 bg-white/5 p-6 rounded-xl border border-white/5">
-                    {aiData?.topics?.flatMap(t => t.facts).map((f, i) => (
-                      <div key={i} className="text-sm text-white/80 border-l border-green-500/50 pl-4 py-1">
-                        <span className="text-green-400 font-mono text-[10px] mr-3">[{f.speaker}]</span>
-                        {f.statement}
-                      </div>
-                    ))}
-                    {!aiData?.topics?.flatMap(t => t.facts).length && <div className="text-white/30 text-xs">No axioms established.</div>}
-                  </div>
-                </section>
-
-                {/* Hypotheses */}
-                <section>
-                  <h3 className="text-[10px] text-amber-500 font-bold uppercase tracking-[0.4em] mb-6">Active Postulations</h3>
-                  <div className="space-y-4 bg-white/5 p-6 rounded-xl border border-white/5">
-                    {aiData?.topics?.flatMap(t => t.hypotheses).map((h, i) => (
-                      <div key={i} className="text-sm text-white/80 border-l border-amber-500/50 pl-4 py-1">
-                        <span className="text-amber-400 font-mono text-[10px] mr-3">[{h.speaker}]</span>
-                        {h.statement}
-                      </div>
-                    ))}
-                    {!aiData?.topics?.flatMap(t => t.hypotheses).length && <div className="text-white/30 text-xs">No postulations active.</div>}
-                  </div>
-                </section>
-                
-              </div>
-            </div>
-          </div>
-        )}
-      </main>
     );
   }
 
+  if (!user) {
+    return (
+      <>
+        <LandingShowcase
+          onOpenAuth={(mode) => {
+            setAuthMode(mode);
+            setShowAuthModal(true);
+          }}
+        />
+        {showAuthModal && (
+          <AuthModal defaultMode={authMode} onCancel={() => setShowAuthModal(false)} />
+        )}
+      </>
+    );
+  }
 
+  return (
+    <div className="h-screen w-screen flex flex-col overflow-hidden bg-slate-100 text-slate-900 dark:bg-[#030308] dark:text-slate-100">
+      {/* Toast Notification */}
+      {toastMsg && (
+        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-[70] px-4 py-2 rounded-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold shadow-xl">
+          {toastMsg}
+        </div>
+      )}
 
-export default function Home() { return <Suspense fallback={<div>Loading...</div>}><HomeContent /></Suspense>; }
+      {/* ARCHITECTURAL FLOATING TOP COMMAND BAR */}
+      <header className="shrink-0 px-4 sm:px-7 py-3 border-b border-slate-200 dark:border-white/[0.08] bg-white/95 dark:bg-[#060710]/95 backdrop-blur-xl flex flex-wrap items-center justify-between gap-3 z-30">
+        {/* Left: Brand & Status */}
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={startNewSearch}
+            className="flex items-center gap-2.5 text-left group"
+          >
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-600 via-indigo-600 to-cyan-500 flex items-center justify-center text-white shadow-md shadow-violet-600/20">
+              <Orbit className="w-4 h-4" />
+            </div>
+            <div>
+              <div className="text-sm font-bold tracking-tight flex items-center gap-2">
+                <span>SUTRADHAR</span>
+                <span className="hidden sm:inline-block text-[10px] font-mono px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-600 dark:text-violet-300">
+                  RESEARCH OS
+                </span>
+              </div>
+              <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate max-w-[180px] sm:max-w-[260px]">
+                {workspaceView === 'room' ? 'COLLABORATIVE MEET ROOM' : activeThreadTitle}
+              </div>
+            </div>
+          </button>
+        </div>
 
+        {/* Center: Distinct Workspace Stage Pills */}
+        <nav className="flex items-center gap-1.5 p-1 rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-100/80 dark:bg-white/[0.03] text-xs">
+          <button
+            type="button"
+            onClick={() => setWorkspaceView('solo')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl font-semibold transition-all ${
+              workspaceView === 'solo'
+                ? 'bg-white dark:bg-white text-black shadow-sm'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>Observatory</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setWorkspaceView('room')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl font-semibold transition-all ${
+              workspaceView === 'room'
+                ? 'bg-gradient-to-r from-violet-600 to-cyan-600 text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <Users className="w-3.5 h-3.5" />
+            <span>Meet Room</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setOpenModal('docs')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-medium text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-white/10 transition-colors"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5 text-sky-500" />
+            <span className="hidden sm:inline">Vault</span>
+            <span className="text-[10px] font-mono px-1.5 rounded bg-sky-500/15 text-sky-600 dark:text-sky-300">
+              {selectedDocIds.length}/{documents.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setOpenModal('collections')}
+            className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-medium text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-white/10 transition-colors"
+          >
+            <FolderKanban className="w-3.5 h-3.5 text-emerald-500" />
+            <span>Workflows</span>
+          </button>
+        </nav>
+
+        {/* Right: History Drawer + Engine + Utilities */}
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setHistoryOpen((v) => !v)}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition-colors ${
+              historyOpen
+                ? 'border-blue-500 bg-blue-500/15 text-blue-600 dark:text-blue-300'
+                : 'border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10'
+            }`}
+            title="Research History Drawer"
+          >
+            <History className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">History</span>
+            <span className="text-[10px] font-mono opacity-75">({threads.length})</span>
+          </button>
+
+          {workspaceView === 'solo' && activeThreadId && (
+            <button
+              type="button"
+              onClick={() => setOpenModal('export')}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-blue-600 text-white text-xs font-semibold hover:bg-blue-500"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Export</span>
+            </button>
+          )}
+
+          <select
+            value={providerOverride}
+            onChange={(e) => setProviderOverride(e.target.value)}
+            className="hidden xl:block px-2 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#0d1426] text-slate-900 dark:text-slate-100 text-[11px] font-medium"
+            title="LLM Engine"
+          >
+            <option value="auto">Engine: Auto</option>
+            <option value="gemini">Gemini API</option>
+            <option value="ollama">Ollama (Local)</option>
+            <option value="openai">OpenAI</option>
+          </select>
+
+          <button
+            type="button"
+            onClick={() => setOpenModal('settings')}
+            className="p-2 rounded-xl border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10"
+            title="Preferences & Memory"
+          >
+            <Sliders className="w-4 h-4 text-purple-500" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setOpenModal('admin')}
+            className="hidden sm:inline-flex p-2 rounded-xl border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10"
+            title="Admin & Security Console"
+          >
+            <ShieldCheck className="w-4 h-4 text-amber-500" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+            className="p-2 rounded-xl border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10"
+            title="Toggle Dark / Light Mode"
+          >
+            {theme === 'dark' ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-700" />}
+          </button>
+
+          {workspaceView === 'solo' && messages.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setInspectorOpen((v) => !v)}
+              className="p-2 rounded-xl border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10"
+              title="Toggle Evidence & Neural Core Panel"
+            >
+              {inspectorOpen ? <PanelRightClose className="w-4 h-4" /> : <PanelRightOpen className="w-4 h-4" />}
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={logout}
+            title={`Signed in as ${user.displayName || user.email} (click to sign out)`}
+            className="w-8 h-8 rounded-xl bg-gradient-to-br from-violet-600 to-cyan-600 text-white text-xs font-bold flex items-center justify-center shrink-0"
+          >
+            {(user.displayName || user.email || 'U')[0].toUpperCase()}
+          </button>
+        </div>
+      </header>
+
+      {/* SLIDE-OVER HISTORY & ARCHIVE VAULT DRAWER */}
+      {historyOpen && (
+        <div className="fixed inset-0 z-40 flex">
+          <div
+            onClick={() => setHistoryOpen(false)}
+            className="fixed inset-0 bg-black/50 backdrop-blur-xs"
+          />
+          <aside className="relative z-50 w-80 max-w-[85vw] h-full bg-white dark:bg-[#080d1c] border-r border-slate-200 dark:border-white/10 shadow-2xl flex flex-col">
+            <div className="p-4 border-b border-slate-200 dark:border-white/10 flex items-center justify-between">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                Research History Vault
+              </span>
+              <button type="button" onClick={() => setHistoryOpen(false)} className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3 space-y-2 border-b border-slate-200 dark:border-white/10">
+              <button
+                type="button"
+                onClick={startNewSearch}
+                className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold"
+              >
+                <Plus className="w-4 h-4" /> New Research Thread
+              </button>
+              <div className="flex gap-1.5">
+                <div className="relative flex-1">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    value={historySearch}
+                    onChange={(e) => setHistorySearch(e.target.value)}
+                    placeholder="Filter threads..."
+                    className="w-full pl-8 pr-2 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-black/30 text-xs outline-none"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setBookmarkedOnly((v) => !v)}
+                  title="Bookmarked only"
+                  className={`p-1.5 rounded-lg border ${
+                    bookmarkedOnly
+                      ? 'border-amber-500 bg-amber-500/15 text-amber-500'
+                      : 'border-slate-200 dark:border-white/10 text-slate-500'
+                  }`}
+                >
+                  <Bookmark className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-2 space-y-1 custom-scroll">
+              {threads.length === 0 ? (
+                <p className="text-xs text-slate-400 text-center py-8">No saved threads yet</p>
+              ) : (
+                threads.map((t) => {
+                  const active = activeThreadId === t.id;
+                  return (
+                    <div
+                      key={t.id}
+                      className={`group rounded-xl p-2.5 text-xs flex items-center justify-between gap-1 ${
+                        active
+                          ? 'bg-blue-500/15 text-blue-700 dark:text-blue-200 border border-blue-500/30'
+                          : 'hover:bg-slate-100 dark:hover:bg-white/5 text-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      {renamingId === t.id ? (
+                        <input
+                          autoFocus
+                          value={renameText}
+                          onChange={(e) => setRenameText(e.target.value)}
+                          onKeyDown={async (e) => {
+                            if (e.key === 'Enter') {
+                              try {
+                                await ResearchAPI.updateThread(t.id, { title: renameText });
+                                setRenamingId(null);
+                                loadThreads();
+                              } catch {
+                                flashToast('Rename failed');
+                              }
+                            }
+                          }}
+                          onBlur={() => setRenamingId(null)}
+                          className="flex-1 px-2 py-0.5 rounded bg-white dark:bg-black text-xs border border-blue-500"
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => openThread(t.id)}
+                          className="flex-1 text-left truncate font-medium flex items-center gap-1.5"
+                        >
+                          {t.pinned && <Pin className="w-3 h-3 text-amber-500 shrink-0" />}
+                          <span className="truncate">{t.title}</span>
+                        </button>
+                      )}
+                      <div className="hidden group-hover:flex items-center gap-0.5 shrink-0">
+                        <button
+                          type="button"
+                          title="Pin"
+                          onClick={async () => {
+                            try {
+                              await ResearchAPI.updateThread(t.id, { pinned: !t.pinned });
+                              loadThreads();
+                            } catch {
+                              flashToast('Pin failed');
+                            }
+                          }}
+                          className="p-1 rounded hover:bg-slate-200 dark:hover:bg-white/10"
+                        >
+                          <Pin className={`w-3 h-3 ${t.pinned ? 'text-amber-500' : ''}`} />
+                        </button>
+                        <button
+                          type="button"
+                          title="Rename"
+                          onClick={() => {
+                            setRenamingId(t.id);
+                            setRenameText(t.title);
+                          }}
+                          className="p-1 rounded hover:bg-slate-200 dark:hover:bg-white/10"
+                        >
+                          <Pencil className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          title="Share link"
+                          onClick={async () => {
+                            try {
+                              const updated = await ResearchAPI.updateThread(t.id, { create_share_link: true });
+                              if (updated.shared_slug) {
+                                navigator.clipboard.writeText(`${window.location.origin}/shared/${updated.shared_slug}`);
+                                flashToast('Share link copied!');
+                              }
+                            } catch {
+                              flashToast('Share failed');
+                            }
+                          }}
+                          className="p-1 rounded hover:bg-slate-200 dark:hover:bg-white/10"
+                        >
+                          <Share2 className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          title="Delete"
+                          onClick={async () => {
+                            try {
+                              await ResearchAPI.deleteThread(t.id);
+                              if (activeThreadId === t.id) startNewSearch();
+                              loadThreads();
+                            } catch {
+                              flashToast('Delete failed');
+                            }
+                          }}
+                          className="p-1 rounded hover:text-red-500"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* MAIN WORKSPACE BODY */}
+      {workspaceView === 'room' ? (
+        <ResearchMeetRoom
+          initialRoomId={initialRoomId}
+          defaultDisplayName={user?.displayName || user?.email?.split('@')[0] || 'Researcher'}
+          selectedDocIds={selectedDocIds}
+          onCloseRoomView={() => setWorkspaceView('solo')}
+        />
+      ) : messages.length === 0 && !isSearching ? (
+        /* AUTHENTICATED OBSERVATORY HOME (SPACIOUS SPLIT STAGE WITH OBISIDIAN ORB CHAMBER) */
+        <main className="flex-1 overflow-y-auto px-6 sm:px-10 py-10 custom-scroll">
+          <div className="max-w-7xl mx-auto min-h-full grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+            {/* RIGHT ON DESKTOP, TOP ON MOBILE: FRAMED 3D NEURAL ORB CHAMBER */}
+            <section className="lg:col-span-5 lg:order-2 h-72 sm:h-88 lg:h-[520px] rounded-3xl border border-slate-300/60 dark:border-white/[0.1] bg-[#030308] relative overflow-hidden shadow-2xl">
+              {/* Cosmic Radial Accent */}
+              <div
+                className="absolute inset-0 opacity-35 pointer-events-none"
+                style={{
+                  backgroundImage:
+                    'radial-gradient(circle at 50% 50%, rgba(124,58,237,0.22), transparent 65%), radial-gradient(circle at 60% 45%, rgba(56,189,248,0.14), transparent 55%)',
+                }}
+              />
+
+              {/* Dedicated Full-Height 3D Canvas — Zero Text Blending Collision */}
+              <div className="absolute inset-0">
+                <OrbScene audioAmplitude={isVoiceListening ? 0.65 : 0.16} aiState={orbState} />
+              </div>
+
+              {/* Clean Edge HUD Badges (Never Overlapping Center Orb) */}
+              <div className="absolute top-3.5 left-3.5 right-3.5 flex items-center justify-between pointer-events-none text-[10px] font-mono">
+                <span className="px-2.5 py-1 rounded-full bg-black/75 border border-violet-500/30 text-violet-200 flex items-center gap-1.5">
+                  <span className={`w-1.5 h-1.5 rounded-full ${orbState === 1 ? 'bg-red-400 animate-ping' : 'bg-cyan-400 animate-pulse'}`} />
+                  {orbStatusLabel}
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-black/75 border border-white/10 text-slate-300">
+                  22K NEURAL FIELD
+                </span>
+              </div>
+
+              <div className="absolute bottom-3.5 left-3.5 right-3.5 flex flex-wrap items-center justify-between gap-2 pointer-events-none text-[10px] font-mono text-slate-400">
+                <span className="px-2.5 py-1 rounded-full bg-black/75 border border-white/10">BM25 + VECTOR HYBRID</span>
+                <span className="px-2.5 py-1 rounded-full bg-black/75 border border-white/10">CONFLICT &amp; FACT AUDIT</span>
+              </div>
+            </section>
+
+            {/* LEFT ON DESKTOP: RAZOR-SHARP EDITORIAL COMMAND CONSOLE */}
+            <section className="lg:col-span-7 lg:order-1 space-y-6">
+              <div className="space-y-3">
+                <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-violet-600/10 border border-violet-500/25 text-violet-600 dark:text-violet-300 text-[11px] font-mono font-semibold uppercase tracking-wider">
+                  <Sparkles className="w-3.5 h-3.5" /> Welcome back, {user.displayName || user.email?.split('@')[0] || 'Researcher'}
+                </div>
+                <h1 className="text-3xl sm:text-5xl font-semibold tracking-tight text-slate-900 dark:text-white leading-[1.08]">
+                  Investigate Deeper.
+                  <span className="block text-transparent bg-clip-text bg-gradient-to-r from-violet-400 via-indigo-400 to-cyan-400">
+                    Expose Every Contradiction.
+                  </span>
+                </h1>
+                <p className="text-sm sm:text-base text-slate-600 dark:text-white/55 max-w-2xl leading-relaxed">
+                  Multi-step web &amp; arXiv research, page-cited document RAG, live YouTube &amp; OCR intelligence, and team Meet Rooms — verified line by line against primary sources.
+                </p>
+              </div>
+
+              {/* Command Composer */}
+              {renderSearchComposer(true)}
+
+              {/* Clickable Search Operator Chips */}
+              <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                <span className="font-mono text-slate-500 dark:text-white/40 mr-1">Operators:</span>
+                {QUICK_OPERATORS.map((op) => (
+                  <button
+                    key={op}
+                    type="button"
+                    onClick={() => setQueryInput((prev) => (prev ? `${prev} ${op}` : `${op} `))}
+                    className="px-2.5 py-1 rounded-lg font-mono bg-white dark:bg-[#090b14] border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-300 hover:border-violet-500"
+                  >
+                    {op}
+                  </button>
+                ))}
+              </div>
+
+              {/* 2x2 Architectural Mission Cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1">
+                {STARTER_PROMPTS.map((sp) => (
+                  <button
+                    key={sp.title}
+                    type="button"
+                    onClick={() => executeResearch(sp.query, sp.mode, sp.style)}
+                    className="text-left p-5 rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#090b14] hover:border-violet-500/60 shadow-sm transition-all group"
+                  >
+                    <div className="flex items-center justify-between text-[10px] font-mono font-bold text-violet-600 dark:text-violet-400 mb-1.5">
+                      <span>{sp.tag}</span>
+                      <span className="text-slate-400">{sp.style.toUpperCase()}</span>
+                    </div>
+                    <div className="text-xs sm:text-sm font-medium text-slate-900 dark:text-white group-hover:text-violet-600 dark:group-hover:text-cyan-300">
+                      {sp.title}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </section>
+          </div>
+        </main>
+      ) : (
+        /* ACTIVE RESEARCH WORKSPACE (SPACIOUS READING STREAM + RIGHT NEURAL POD & EPISTEMIC INSPECTOR) */
+        <div className="flex-1 flex min-h-0 overflow-hidden">
+          {/* CENTER READING STREAM — SPACIOUS MATTE OBSIDIAN SURFACE, ZERO ORB OVERLAY */}
+          <div className="flex-1 flex flex-col min-w-0 h-full bg-slate-50 dark:bg-[#030308]">
+            <div className="flex-1 overflow-y-auto px-5 sm:px-10 py-8 space-y-6 custom-scroll">
+              <div className="max-w-4xl mx-auto space-y-6">
+                {messages.map((msg, idx) => (
+                  <div key={msg.id} className="space-y-3">
+                    {msg.role === 'user' ? (
+                      <div className="flex justify-end">
+                        <div className="max-w-[85%] px-5 py-3.5 rounded-2xl rounded-br-sm bg-gradient-to-r from-violet-600 to-indigo-600 text-white text-sm font-medium shadow-md shadow-violet-600/20">
+                          {msg.content}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="p-6 sm:p-8 rounded-3xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#090b14] shadow-sm space-y-5">
+                        {msg.citations?.length > 0 && (
+                          <div className="flex gap-2 overflow-x-auto pb-1 custom-scroll">
+                            {msg.citations.slice(0, 5).map((src) => (
+                              <button
+                                key={src.id}
+                                type="button"
+                                onClick={() => {
+                                  setInspectedMsgId(msg.id);
+                                  setHighlightedSourceId(src.id);
+                                  setInspectorOpen(true);
+                                }}
+                                className="shrink-0 w-44 p-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#070b17] hover:border-blue-500 text-left transition-colors"
+                              >
+                                <div className="flex items-center justify-between text-[10px] text-slate-500 mb-0.5">
+                                  <span className="font-bold text-blue-600 dark:text-sky-400">
+                                    [{src.id}] {src.domain}
+                                  </span>
+                                  {!src.url.startsWith('#') && <ExternalLink className="w-2.5 h-2.5" />}
+                                </div>
+                                <div className="text-[11px] font-medium text-slate-800 dark:text-slate-200 truncate">
+                                  {src.title}
+                                </div>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        <MarkdownRenderer
+                          content={msg.content}
+                          citations={msg.citations}
+                          onCitationClick={(id) => {
+                            setInspectedMsgId(msg.id);
+                            setHighlightedSourceId(id);
+                            setInspectorOpen(true);
+                          }}
+                        />
+
+                        <div className="pt-3 border-t border-slate-200 dark:border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="flex flex-wrap items-center gap-1">
+                            {(['short', 'detailed', 'bullets', 'simplify', 'eli5', 'table'] as AnswerStyle[]).map((st) => (
+                              <button
+                                key={st}
+                                type="button"
+                                disabled={isSearching}
+                                onClick={() => {
+                                  const prevUser = [...messages.slice(0, idx)].reverse().find((m) => m.role === 'user');
+                                  if (prevUser) executeResearch(prevUser.content, researchMode, st);
+                                }}
+                                className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-white/5 hover:bg-blue-500/15 hover:text-blue-600 dark:hover:text-sky-300 text-[10px] font-medium capitalize"
+                              >
+                                {st}
+                              </button>
+                            ))}
+                          </div>
+
+                          <div className="flex items-center gap-1 text-slate-500">
+                            <button
+                              type="button"
+                              title="Regenerate"
+                              onClick={() => {
+                                const prevUser = [...messages.slice(0, idx)].reverse().find((m) => m.role === 'user');
+                                if (prevUser) executeResearch(prevUser.content);
+                              }}
+                              className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10"
+                            >
+                              <RefreshCw className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              title="Copy"
+                              onClick={() => {
+                                navigator.clipboard.writeText(msg.content);
+                                setCopiedId(msg.id);
+                                setTimeout(() => setCopiedId(null), 1500);
+                              }}
+                              className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10"
+                            >
+                              {copiedId === msg.id ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                            </button>
+                            <button
+                              type="button"
+                              title="Voice readout"
+                              onClick={() => speakAnswer(msg)}
+                              className={`p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 ${speakingMsgId === msg.id ? 'text-blue-500' : ''}`}
+                            >
+                              <Volume2 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              title="Bookmark"
+                              onClick={async () => {
+                                try {
+                                  const res = await ResearchAPI.toggleBookmark(msg.id);
+                                  setMessages((prev) => prev.map((m) => (m.id === msg.id ? { ...m, bookmarked: res.bookmarked } : m)));
+                                } catch {
+                                  flashToast('Bookmark failed');
+                                }
+                              }}
+                              className={`p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 ${msg.bookmarked ? 'text-amber-500' : ''}`}
+                            >
+                              {msg.bookmarked ? <BookmarkCheck className="w-3.5 h-3.5" /> : <Bookmark className="w-3.5 h-3.5" />}
+                            </button>
+                            <button
+                              type="button"
+                              title="Helpful"
+                              onClick={async () => {
+                                try {
+                                  await ResearchAPI.sendFeedback(msg.id, 'up');
+                                  setMessages((prev) => prev.map((m) => (m.id === msg.id ? { ...m, feedback: 'up' } : m)));
+                                } catch {
+                                  flashToast('Feedback failed');
+                                }
+                              }}
+                              className={`p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 ${msg.feedback === 'up' ? 'text-emerald-500' : ''}`}
+                            >
+                              <ThumbsUp className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              title="Needs improvement"
+                              onClick={async () => {
+                                try {
+                                  await ResearchAPI.sendFeedback(msg.id, 'down');
+                                  setMessages((prev) => prev.map((m) => (m.id === msg.id ? { ...m, feedback: 'down' } : m)));
+                                } catch {
+                                  flashToast('Feedback failed');
+                                }
+                              }}
+                              className={`p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 ${msg.feedback === 'down' ? 'text-red-500' : ''}`}
+                            >
+                              <ThumbsDown className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {(msg.model_used || msg.tokens_used) && (
+                          <div className="text-[10px] font-mono text-slate-400 flex justify-between">
+                            <span>Model: {msg.model_used || 'auto'}</span>
+                            <span>Tokens: {msg.tokens_used || 0}</span>
+                          </div>
+                        )}
+
+                        {msg.related_questions?.length > 0 && (
+                          <div className="pt-2 space-y-1.5">
+                            <div className="text-[10px] uppercase tracking-wider font-bold text-slate-500">
+                              Related Follow-up Questions
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {msg.related_questions.map((rq, rIdx) => (
+                                <button
+                                  key={rIdx}
+                                  type="button"
+                                  onClick={() => executeResearch(rq)}
+                                  className="text-left text-xs px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 hover:border-blue-500 hover:bg-blue-500/10 text-slate-700 dark:text-slate-300"
+                                >
+                                  + {rq}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))}
+
+                {isSearching && (
+                  <div className="p-5 rounded-3xl border border-blue-500/30 bg-white dark:bg-[#0b1122] space-y-4">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2 text-xs font-semibold text-blue-600 dark:text-sky-400">
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Autonomous Research Agent Running...</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => abortRef.current?.abort()}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-500/15 text-red-500 text-[11px] font-semibold"
+                      >
+                        <Square className="w-3 h-3" /> Stop
+                      </button>
+                    </div>
+
+                    {liveTrace.length > 0 && (
+                      <div className="space-y-1.5 border-l-2 border-blue-500/40 pl-3">
+                        {liveTrace.map((t, idx) => (
+                          <div key={idx} className="text-[11px] text-slate-600 dark:text-slate-300">
+                            <span className="uppercase font-bold text-blue-500 mr-1.5">[{t.phase}]</span>
+                            {t.detail}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {liveAnswer && <MarkdownRenderer content={liveAnswer} citations={liveSources} />}
+                  </div>
+                )}
+
+                <div ref={messagesEndRef} />
+              </div>
+            </div>
+
+            <div className="shrink-0 px-5 sm:px-10 py-4 border-t border-slate-200 dark:border-white/[0.08] bg-white/95 dark:bg-[#060710]/95">
+              <div className="max-w-4xl mx-auto">{renderSearchComposer(false)}</div>
+            </div>
+          </div>
+
+          {/* RIGHT COLLAPSIBLE DOCK: DEDICATED 3D NEURAL ORB POD + EPISTEMIC VERIFIER */}
+          {inspectorOpen && (
+            <aside className="fixed lg:relative right-0 top-14 lg:top-0 bottom-0 z-30 w-full sm:w-[410px] xl:w-[440px] shrink-0 border-l border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#070812] flex flex-col h-[calc(100vh-3.5rem)] lg:h-full shadow-2xl lg:shadow-none">
+              <div className="lg:hidden flex justify-end p-2 border-b border-slate-200 dark:border-white/10">
+                <button
+                  type="button"
+                  onClick={() => setInspectorOpen(false)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs text-slate-600 dark:text-slate-300"
+                >
+                  <X className="w-4 h-4" /> Close Panel
+                </button>
+              </div>
+
+              {/* Dedicated Framed 3D Neural Orb Telemetry Pod (Never Clashes With Reading Text) */}
+              <div className="shrink-0 p-3 border-b border-slate-200 dark:border-white/[0.08]">
+                <div className="flex items-center justify-between mb-2 px-1">
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Neural Telemetry Pod · {orbStatusLabel}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowOrbPod((v) => !v)}
+                    className="text-[10px] font-mono text-violet-600 dark:text-cyan-400 hover:underline"
+                  >
+                    {showOrbPod ? 'Minimize' : 'Expand Orb'}
+                  </button>
+                </div>
+                {showOrbPod && (
+                  <div className="h-44 rounded-2xl bg-[#030308] border border-white/[0.08] overflow-hidden relative">
+                    <OrbScene audioAmplitude={isVoiceListening || speakingMsgId ? 0.65 : 0.16} aiState={orbState} />
+                  </div>
+                )}
+              </div>
+
+              <div className="flex-1 min-h-0 overflow-hidden">
+                <EpistemicPanel
+                  sources={inspectorSources}
+                  epistemic={latestAssistant?.epistemic}
+                  knowledgeGraph={latestAssistant?.knowledge_graph}
+                  chartData={latestAssistant?.chart_data}
+                  highlightedSourceId={highlightedSourceId}
+                />
+              </div>
+            </aside>
+          )}
+        </div>
+      )}
+
+      {/* Modals */}
+      {showAuthModal && <AuthModal onCancel={() => setShowAuthModal(false)} />}
+
+      <DocumentHubModal
+        isOpen={openModal === 'docs'}
+        onClose={() => setOpenModal(null)}
+        documents={documents}
+        selectedDocIds={selectedDocIds}
+        onToggleSelectDoc={(id) =>
+          setSelectedDocIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+        }
+        onDocumentsChanged={loadDocuments}
+        activeThreadId={activeThreadId}
+      />
+
+      <CollectionsWorkflowModal
+        isOpen={openModal === 'collections'}
+        onClose={() => setOpenModal(null)}
+        activeThreadId={activeThreadId}
+        activeThreadTitle={activeThreadTitle}
+        onSelectQuery={(q) => executeResearch(q, 'deep_research')}
+      />
+
+      <SettingsModal
+        isOpen={openModal === 'settings'}
+        onClose={() => setOpenModal(null)}
+        prefs={prefs}
+        onSavePrefs={(next) => {
+          setPrefs(next);
+          if (next.theme) setTheme(next.theme);
+          if (next.provider) setProviderOverride(next.provider);
+        }}
+      />
+
+      <ExportApprovalModal
+        isOpen={openModal === 'export'}
+        onClose={() => setOpenModal(null)}
+        threadId={activeThreadId}
+      />
+
+      <AdminDashboardModal isOpen={openModal === 'admin'} onClose={() => setOpenModal(null)} />
+    </div>
+  );
+
+  function renderSearchComposer(isHero: boolean) {
+    return (
+      <div className="relative rounded-2xl border border-slate-300 dark:border-white/15 bg-white dark:bg-[#090b14] shadow-xl p-4 space-y-3">
+        {showSuggestions && suggestions.length > 0 && (
+          <div
+            className={`absolute left-0 right-0 z-40 rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0d1426] shadow-2xl overflow-hidden ${
+              isHero ? 'top-full mt-2' : 'bottom-full mb-2'
+            }`}
+          >
+            {suggestions.map((s, idx) => (
+              <button
+                key={idx}
+                type="button"
+                onMouseDown={() => {
+                  setQueryInput(s);
+                  setShowSuggestions(false);
+                  executeResearch(s);
+                }}
+                className="w-full text-left px-4 py-2 text-xs hover:bg-blue-500/10 flex items-center gap-2 text-slate-700 dark:text-slate-200"
+              >
+                <Search className="w-3.5 h-3.5 text-slate-400" /> {s}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <textarea
+          rows={isHero ? 3 : 2}
+          value={queryInput}
+          onFocus={() => setShowSuggestions(true)}
+          onBlur={() => setTimeout(() => setShowSuggestions(false), 180)}
+          onChange={(e) => setQueryInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              executeResearch();
+            }
+          }}
+          placeholder="Ask anything, paste a YouTube/article URL, or combine operators (site:arxiv.org, after:2025)..."
+          className="w-full resize-none bg-transparent text-sm text-slate-900 dark:text-white placeholder:text-slate-400 outline-none"
+        />
+
+        {researchMode === 'website_compare' && (
+          <input
+            value={compareUrlsText}
+            onChange={(e) => setCompareUrlsText(e.target.value)}
+            placeholder="Optional URLs to compare (comma-separated, e.g. https://site1.com, https://site2.com)"
+            className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-black/30 text-xs outline-none"
+          />
+        )}
+
+        {showFilters && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-200 dark:border-white/10 text-[11px]">
+            <select
+              value={filters.date_range}
+              onChange={(e) => setFilters({ ...filters, date_range: e.target.value as SearchFilters['date_range'] })}
+              className="px-2 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#0d1426] text-slate-900 dark:text-slate-100"
+            >
+              <option value="any">Any Time</option>
+              <option value="day">Past 24h</option>
+              <option value="week">Past Week</option>
+              <option value="month">Past Month</option>
+              <option value="year">Past Year</option>
+            </select>
+
+            <select
+              value={filters.source_type}
+              onChange={(e) => setFilters({ ...filters, source_type: e.target.value as SearchFilters['source_type'] })}
+              className="px-2 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#0d1426] text-slate-900 dark:text-slate-100"
+            >
+              <option value="all">All Sources</option>
+              <option value="web">Web Only</option>
+              <option value="academic">Academic (arXiv/OpenAlex)</option>
+              <option value="video">YouTube Videos</option>
+              <option value="docs">My Docs Only</option>
+            </select>
+
+            <input
+              value={domainFilterText}
+              onChange={(e) => setDomainFilterText(e.target.value)}
+              placeholder="Domains: arxiv.org, mit.edu"
+              className="px-2 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-black/40"
+            />
+
+            <select
+              value={filters.min_credibility}
+              onChange={(e) => setFilters({ ...filters, min_credibility: Number(e.target.value) })}
+              className="px-2 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#0d1426] text-slate-900 dark:text-slate-100"
+            >
+              <option value={0}>Any Credibility</option>
+              <option value={0.7}>Credibility 70%+</option>
+              <option value={0.85}>High Credibility 85%+</option>
+            </select>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-white/5">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <select
+              value={researchMode}
+              onChange={(e) => setResearchMode(e.target.value as ResearchMode)}
+              className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-[#0d1426] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-white/10 text-[11px] font-semibold"
+              title="Research Mode"
+            >
+              {RESEARCH_MODES.map((m) => (
+                <option key={m.value} value={m.value}>{m.label}</option>
+              ))}
+            </select>
+
+            <select
+              value={answerStyle}
+              onChange={(e) => setAnswerStyle(e.target.value as AnswerStyle)}
+              className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-[#0d1426] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-white/10 text-[11px] font-medium"
+              title="Answer Format"
+            >
+              {ANSWER_STYLES.map((s) => (
+                <option key={s.value} value={s.value}>{s.label}</option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              onClick={() => setShowFilters((v) => !v)}
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-medium border ${
+                showFilters
+                  ? 'border-blue-500 bg-blue-500/10 text-blue-600 dark:text-blue-300'
+                  : 'border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              <Filter className="w-3 h-3" /> Filters
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setOpenModal('docs')}
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-medium border ${
+                selectedDocIds.length > 0
+                  ? 'border-emerald-500 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300'
+                  : 'border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              <Globe className="w-3 h-3" /> {selectedDocIds.length > 0 ? `${selectedDocIds.length} Docs` : 'Attach Docs'}
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={toggleVoiceSearch}
+              title="Voice Search"
+              className={`p-2 rounded-xl border transition-colors ${
+                isVoiceListening
+                  ? 'border-red-500 bg-red-500/15 text-red-500 animate-pulse'
+                  : 'border-slate-200 dark:border-white/10 text-slate-500 hover:text-blue-500'
+              }`}
+            >
+              {isVoiceListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+            </button>
+
+            <button
+              type="button"
+              disabled={isSearching || !queryInput.trim()}
+              onClick={() => executeResearch()}
+              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-black hover:opacity-90 text-xs font-semibold disabled:opacity-45 shadow-sm transition-all"
+            >
+              {isSearching ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+              <span>Investigate</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+}

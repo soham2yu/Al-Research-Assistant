@@ -1,146 +1,77 @@
-# 🌌 Sutradhar: AI-Powered Incident Response Copilot
+# Sutradhar Research OS
 
-**Sutradhar** (meaning "Director" or "String-puller" in Sanskrit) is a next-generation, AI-driven Incident Response (IR) war room platform. It acts as an autonomous copilot during critical engineering outages. 
-
-By seamlessly listening into team communication channels, Sutradhar's AI analyzes chaotic chatter in real-time, extracts concrete facts, identifies team conflicts, automatically assigns action items, and visually orchestrates the response on a cinematic "Cybernetic Command Center" dashboard.
+**Sutradhar** is an autonomous AI research assistant, document intelligence workspace, and collaborative Meet Room platform powered by multi-provider LLM routing (`Gemini`, `Ollama`, `OpenAI`), hybrid BM25 + dense vector retrieval, epistemic verification, and WebRTC voice collaboration.
 
 ---
 
-## ⚡ Core Features
-
-- **🧠 Autonomous Intelligence Extraction:** Uses Google Gemini (3.6-Flash) to instantly parse chaotic conversations and extract structured data: `Facts`, `Hypotheses`, `Conflicts`, `Risks`, and `Action Items`.
-- **🎙️ Ubiquitous Voice Capture:** A companion Chrome Extension silently captures incident audio across any platform (Google Meet, Zoom Web, Discord) and streams transcripts to the backend.
-- **✨ 3D Particle FX Engine:** Voice transcripts are visually rendered in the Command Center using a custom WebGL/Canvas particle physics engine, dynamically assembling text out of glowing data points.
-- **☁️ Cloud-Native State Management:** Fully backed by a serverless Supabase PostgreSQL database, persisting all incident data in real-time.
-- **🗣️ Interactive Voice AI (Sutra):** Address the AI directly ("Hey Sutra") to get instant situational summaries, risk assessments, or hypothesis evaluations.
-
----
-
-## 🏗️ System Architecture
-
-Sutradhar is built on a highly decoupled, real-time microservices architecture.
-
-```mermaid
-graph TD
-    %% Core Components
-    EXT[Chrome Extension] -->|Web Speech API + WebSocket| BACKEND
-    BACKEND[FastAPI Backend] <-->|Async PostgreSQL| DB[(Supabase Postgres)]
-    BACKEND <-->|REST / JSON| AI[Google Gemini API]
-    BACKEND <-->|WebSocket Broadcast| FRONTEND[Next.js Dashboard]
-    
-    %% Flows
-    subgraph Data Capture
-    EXT -.->|Transcripts| BACKEND
-    end
-
-    subgraph Intelligence Engine
-    BACKEND -.->|Prompt: Extract Risks/Actions| AI
-    AI -.->|Structured JSON| BACKEND
-    end
-
-    subgraph Presentation
-    FRONTEND -.->|React State Updates| USER((Incident Commander))
-    FRONTEND -.->|WebGL Particle FX| USER
-    end
-```
-
-### 1. The Listener (Chrome Extension)
-Located in `extension-v2/`. Injects into web-based meeting tools. Uses the browser's native `SpeechRecognition` API to continuously capture audio, tag it with the user's name, and stream it via REST/WebSockets to the backend.
-
-### 2. The Brain (FastAPI Backend)
-Located in `backend/`. A high-performance async Python server. It ingests transcripts, batches them, and triggers the `IncidentAnalyzer` (`app.ai.analyzer`). The analyzer forces the LLM to output a strict JSON schema containing updated incident state, which is then serialized and saved to Supabase. It uses WebSockets to instantly push state changes to the UI.
-
-### 3. The Command Center (Next.js Frontend)
-Located in `frontend-v2/`. A stunning, dark-themed cybernetic UI built with React, Tailwind CSS, and Framer Motion. It visualizes the JSON state pushed by the backend into distinct tactical panels (Risks, Actions, Conflicts).
-
----
-
-## 📂 Directory Structure
+## Project Structure
 
 ```text
-Sutradhar/
-├── backend/                  # Python FastAPI Backend
+Sutradhar-Ai/
+├── backend/                     # FastAPI AI Research & Meet Server
 │   ├── app/
-│   │   ├── api/              # REST & WebSocket Endpoints (analysis, transcripts)
-│   │   ├── ai/               # Gemini Prompts & LLM Orchestration
-│   │   ├── db/               # SQLAlchemy Models & Database Connection
-│   │   └── services/         # Core Business Logic (IncidentService)
-│   ├── .env                  # Secrets (DATABASE_URL, LLM_API_KEY)
-│   └── requirements.txt      # Python dependencies
-│
-├── frontend-v2/              # Next.js React Frontend
-│   ├── src/
-│   │   ├── app/              # Next.js App Router Pages (Dashboard, Room)
-│   │   ├── components/       # UI Components (IntelligencePanel, ParticleOrb)
-│   │   ├── hooks/            # Custom Hooks (WebSockets, Audio Analysis)
-│   │   └── shaders/          # WebGL GLSL shaders for 3D effects
-│   ├── tailwind.config.ts    # Custom Cybernetic Theme Tokens
-│   └── .env.local            # Public Envs (NEXT_PUBLIC_BACKEND_URL)
-│
-└── extension-v2/             # Companion Chrome Extension
-    ├── public/
-    │   ├── manifest.json     # Chrome Permissions (activeTab, storage)
-    │   ├── background.js     # Service Worker
-    │   └── content.js        # Speech Recognition Injector
-    └── src/                  # React Popup UI
+│   │   ├── agent/               # Autonomous research pipeline & planner
+│   │   ├── ai/                  # Multi-LLM router, prompts & structured schemas
+│   │   ├── api/                 # Research, Rooms, Docs, Collections, Exports, Auth & Admin APIs
+│   │   ├── core/                # Strict Bearer JWT auth, RBAC, SSRF guard & sanitizer
+│   │   ├── db/                  # Async SQLAlchemy engine & ORM models
+│   │   ├── docs/                # PDF/DOCX/PPTX/CSV/XLSX/OCR parsers & chunk RAG
+│   │   ├── export/              # PDF, DOCX, Markdown, PPTX, BibTeX & APA exporters
+│   │   ├── models/              # Legacy incident compatibility models
+│   │   ├── search/              # Hybrid ranker, web search, arXiv/OpenAlex & crawler
+│   │   ├── config.py            # Environment settings
+│   │   └── main.py              # FastAPI app entry point
+│   ├── tests/                   # End-to-end & adversarial chaos test suites
+│   ├── .env.example
+│   └── requirements.txt
+├── frontend-v2/                 # Next.js 14 Research Observatory & Meet UI
+│   └── src/
+│       ├── app/                 # Auth-gated Observatory (/), shared read-only links (/shared/[slug])
+│       ├── components/          # LandingShowcase, AuthModal, ParticleOrb, research panels & MeetRoom
+│       ├── context/             # Firebase AuthContext
+│       ├── lib/                 # Backend API client & Firebase init
+│       ├── shaders/             # WebGL particle accretion disk shaders
+│       └── types/               # Research TypeScript definitions
+└── extension-v2/                # Companion Chrome extension for web clipping & YouTube summarization
 ```
 
 ---
 
-## 🚀 Local Development Setup
+## Quick Start
 
-### Prerequisites
-- Node.js (v18+)
-- Python (3.11+)
-- A Supabase Account (PostgreSQL)
-- A Google Gemini API Key
+### 1. Start Backend (`http://localhost:8000`)
 
-### 1. Backend Setup
-```bash
+```powershell
 cd backend
-python -m venv .venv
-source .venv/bin/activate  # On Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-```
-Create a `.env` file in the `backend` directory:
-```env
-DATABASE_URL=postgresql+asyncpg://postgres:[PASSWORD]@[SUPABASE_HOST]:5432/postgres
-LLM_API_KEY=AIzaSy...
-LLM_PROVIDER=gemini
-CORS_ORIGINS=*
-```
-Start the server:
-```bash
-uvicorn app.main:app --reload --port 8000
+py -m uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
-### 2. Frontend Setup
-```bash
+### 2. Start Frontend (`http://localhost:3000`)
+
+```powershell
 cd frontend-v2
-pnpm install
-```
-Create a `.env.local` file in the `frontend-v2` directory:
-```env
-NEXT_PUBLIC_BACKEND_URL=http://localhost:8000
-```
-Start the development server:
-```bash
-pnpm run dev --port 3002
+pnpm dev
 ```
 
-### 3. Extension Setup
-```bash
-cd extension-v2
-npm install
-npm run build
-```
-Open Chrome, navigate to `chrome://extensions`, enable **Developer Mode**, click **Load Unpacked**, and select the `extension-v2/dist` folder.
+*(If you run `pnpm build` first, remove `frontend-v2/.next` before starting `pnpm dev`.)*
 
 ---
 
-## 🌐 Production Deployment
+## Verification & Tests
 
-For full cloud deployment instructions, refer to the included `DEPLOYMENT_GUIDE_V2.md`. 
-- **Backend:** Designed for Render.com (Web Service).
-- **Frontend:** Designed for Vercel.
-- **Database:** Supabase.
+**Backend tests** (requires `backend/.env` configured; tests run end-to-end with Bearer JWT verification, SSRF checks, document RAG, exports & Meet Rooms):
+
+```powershell
+cd backend
+py tests/test_hardest_chaos.py
+py tests/test_research_suite.py
+```
+
+**Frontend typecheck, lint & production build:**
+
+```powershell
+cd frontend-v2
+npx tsc --noEmit
+pnpm lint
+pnpm build
+```

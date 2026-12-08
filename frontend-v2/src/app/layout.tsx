@@ -3,8 +3,8 @@ import "./globals.css";
 import { AuthProvider } from "@/context/AuthContext";
 
 export const metadata: Metadata = {
-  title: "Sutradhar | AI Intelligence",
-  description: "Real-time conversation intelligence system.",
+  title: "Sutradhar Research | Agentic AI Research Assistant",
+  description: "Autonomous web & document research with epistemic verification, contradiction detection, and interactive knowledge graphs.",
 };
 
 export default function RootLayout({
@@ -13,8 +13,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body className="antialiased bg-[#02040a] text-white">
+    <html lang="en" className="dark">
+      <body className="antialiased bg-slate-50 text-slate-900 dark:bg-[#050814] dark:text-slate-100 transition-colors duration-200">
         <AuthProvider>
           {children}
         </AuthProvider>

@@ -1,11 +1,11 @@
 {
   "manifest_version": 3,
-  "name": "Sutradhar | Companion",
-  "version": "2.0.0",
-  "description": "Real-time conversation intelligence companion.",
+  "name": "Sutradhar Research | Companion",
+  "version": "2.1.0",
+  "description": "Research clipper, YouTube summarizer, and live meeting companion for Sutradhar Research.",
   "action": {
     "default_popup": "index.html",
-    "default_title": "Sutradhar"
+    "default_title": "Sutradhar Research"
   },
   "permissions": [
     "activeTab",
@@ -15,6 +15,7 @@
   ],
   "host_permissions": [
     "http://localhost:8000/*",
+    "http://localhost:3000/*",
     "http://localhost:3002/*"
   ],
   "content_scripts": [

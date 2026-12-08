@@ -28,11 +28,18 @@ env/
 .DS_Store
 Thumbs.db
 
+# Database & runtime uploads
+*.db
+*.db-wal
+*.db-shm
+backend/uploads/
+
 # Node
 node_modules/
 .next/
 out/
 .turbo/
+tsconfig.tsbuildinfo
 
 # Logs
 *.log
