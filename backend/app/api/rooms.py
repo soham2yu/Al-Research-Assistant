@@ -95,7 +95,7 @@ class RoomConnectionManager:
         await ws.accept()
         peers = self._rooms.setdefault(room_id, [])
         peers[:] = [p for p in peers if p["peer_id"] != peer_id]
-        peers.append({"ws": ws, "peer_id": peer_id, "name": name})
+        peers.append({"ws": ws, "peer_id": peer_id, "name": name, "voice": False})
         await self.broadcast_presence(room_id)
 
     def disconnect(self, room_id: str, peer_id: str) -> None:
@@ -104,8 +104,17 @@ class RoomConnectionManager:
             if not self._rooms[room_id]:
                 del self._rooms[room_id]
 
+    def set_voice(self, room_id: str, peer_id: str, enabled: bool) -> None:
+        for p in self._rooms.get(room_id, []):
+            if p["peer_id"] == peer_id:
+                p["voice"] = enabled
+                break
+
     def get_online_peers(self, room_id: str) -> list[dict]:
-        return [{"peer_id": p["peer_id"], "name": p["name"]} for p in self._rooms.get(room_id, [])]
+        return [
+            {"peer_id": p["peer_id"], "name": p["name"], "voice": bool(p.get("voice", False))}
+            for p in self._rooms.get(room_id, [])
+        ]
 
     async def broadcast(self, room_id: str, event_type: str, payload: dict, exclude_peer_id: Optional[str] = None) -> None:
         peers = self._rooms.get(room_id, [])
@@ -467,15 +476,18 @@ async def room_websocket(websocket: WebSocket, room_id: str, peer_id: str = "", 
                         room_id,
                         target,
                         msg_type,
-                        {"from_peer_id": pid, "from_name": name, "data": data.get("data")},
+                        {"from_peer_id": pid, "from_name": resolved_name, "data": data.get("data")},
                     )
             elif msg_type == "rtc_announce":
+                audio_on = bool(data.get("audio_enabled"))
+                room_ws_manager.set_voice(room_id, pid, audio_on)
                 await room_ws_manager.broadcast(
                     room_id,
                     "rtc_announce",
-                    {"from_peer_id": pid, "from_name": name, "audio_enabled": bool(data.get("audio_enabled"))},
+                    {"from_peer_id": pid, "from_name": resolved_name, "audio_enabled": audio_on},
                     exclude_peer_id=pid,
                 )
+                await room_ws_manager.broadcast_presence(room_id)
     except WebSocketDisconnect:
         room_ws_manager.disconnect(room_id, pid)
         await room_ws_manager.broadcast_presence(room_id)

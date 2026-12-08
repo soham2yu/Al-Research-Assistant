@@ -292,4 +292,5 @@ export interface RoomSummary {
 export interface RoomOnlinePeer {
   peer_id: string;
   name: string;
+  voice?: boolean;
 }

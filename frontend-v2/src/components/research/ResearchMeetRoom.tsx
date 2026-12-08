@@ -88,11 +88,17 @@ export default function ResearchMeetRoom({
   // Voice Transcript STT & Peer WebRTC Audio
   const [sttActive, setSttActive] = useState(false);
   const [rtcJoined, setRtcJoined] = useState(false);
+  const [micMuted, setMicMuted] = useState(false);
+  const [audioBlocked, setAudioBlocked] = useState(false);
+  const [connectedVoicePeers, setConnectedVoicePeers] = useState<string[]>([]);
   const sttRef = useRef<BrowserSpeechRec | null>(null);
   const sttActiveRef = useRef(false);
   const wsRef = useRef<WebSocket | null>(null);
   const peerIdRef = useRef(`peer_${Math.random().toString(36).slice(2, 10)}`);
   const peerConnsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const pendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
+  const makingOfferRef = useRef<Map<string, boolean>>(new Map());
+  const ignoreOfferRef = useRef<Map<string, boolean>>(new Map());
   const localStreamRef = useRef<MediaStream | null>(null);
   const remoteAudioContainerRef = useRef<HTMLDivElement>(null);
   const feedEndRef = useRef<HTMLDivElement>(null);
@@ -127,56 +133,160 @@ export default function ResearchMeetRoom({
     }
   }, [activeRoom?.messages, autoSpeakAI]);
 
+  const closePeerConnection = useCallback((targetPeerId: string) => {
+    const pc = peerConnsRef.current.get(targetPeerId);
+    if (pc) {
+      pc.close();
+      peerConnsRef.current.delete(targetPeerId);
+    }
+    pendingIceRef.current.delete(targetPeerId);
+    makingOfferRef.current.delete(targetPeerId);
+    ignoreOfferRef.current.delete(targetPeerId);
+    const audio = document.getElementById(`rtc-audio-${targetPeerId}`);
+    if (audio) audio.remove();
+    setConnectedVoicePeers((prev) => prev.filter((id) => id !== targetPeerId));
+  }, []);
+
   const cleanupWebRTC = useCallback(() => {
     peerConnsRef.current.forEach((pc) => pc.close());
     peerConnsRef.current.clear();
+    pendingIceRef.current.clear();
+    makingOfferRef.current.clear();
+    ignoreOfferRef.current.clear();
     localStreamRef.current?.getTracks().forEach((t) => t.stop());
     localStreamRef.current = null;
     if (remoteAudioContainerRef.current) remoteAudioContainerRef.current.innerHTML = '';
     setRtcJoined(false);
+    setMicMuted(false);
+    setAudioBlocked(false);
+    setConnectedVoicePeers([]);
   }, []);
 
-  const createPeerConnection = useCallback((targetPeerId: string) => {
-    const existing = peerConnsRef.current.get(targetPeerId);
-    if (existing) return existing;
-
-    const pc = new RTCPeerConnection({
-      iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
-    });
-
-    if (localStreamRef.current) {
-      localStreamRef.current.getTracks().forEach((track) => {
-        if (localStreamRef.current) pc.addTrack(track, localStreamRef.current);
-      });
+  const attachRemoteAudio = useCallback((targetPeerId: string, stream: MediaStream) => {
+    if (!remoteAudioContainerRef.current) return;
+    let audio = document.getElementById(`rtc-audio-${targetPeerId}`) as HTMLAudioElement | null;
+    if (!audio) {
+      audio = document.createElement('audio');
+      audio.id = `rtc-audio-${targetPeerId}`;
+      audio.autoplay = true;
+      audio.setAttribute('playsinline', 'true');
+      remoteAudioContainerRef.current.appendChild(audio);
     }
-
-    pc.onicecandidate = (ev) => {
-      if (ev.candidate && wsRef.current?.readyState === WebSocket.OPEN) {
-        wsRef.current.send(
-          JSON.stringify({
-            type: 'rtc_ice',
-            target_peer_id: targetPeerId,
-            data: ev.candidate,
-          })
-        );
-      }
-    };
-
-    pc.ontrack = (ev) => {
-      if (!remoteAudioContainerRef.current) return;
-      let audio = document.getElementById(`rtc-audio-${targetPeerId}`) as HTMLAudioElement | null;
-      if (!audio) {
-        audio = document.createElement('audio');
-        audio.id = `rtc-audio-${targetPeerId}`;
-        audio.autoplay = true;
-        remoteAudioContainerRef.current.appendChild(audio);
-      }
-      audio.srcObject = ev.streams[0];
-    };
-
-    peerConnsRef.current.set(targetPeerId, pc);
-    return pc;
+    if (audio.srcObject !== stream) {
+      audio.srcObject = stream;
+    }
+    audio
+      .play()
+      .then(() => setAudioBlocked(false))
+      .catch(() => setAudioBlocked(true));
   }, []);
+
+  const unlockBlockedAudio = useCallback(() => {
+    const els = remoteAudioContainerRef.current?.querySelectorAll('audio');
+    if (!els) return;
+    els.forEach((el) => {
+      el.play()
+        .then(() => setAudioBlocked(false))
+        .catch(() => {});
+    });
+  }, []);
+
+  const attachLocalTracksToPeer = useCallback(async (pc: RTCPeerConnection) => {
+    const stream = localStreamRef.current;
+    if (!stream) return;
+    for (const track of stream.getAudioTracks()) {
+      const existingSender = pc.getSenders().find((s) => s.track?.id === track.id);
+      if (existingSender) continue;
+      const audioTransceiver = pc.getTransceivers().find((t) => t.receiver.track?.kind === 'audio');
+      if (audioTransceiver && !audioTransceiver.sender.track) {
+        await audioTransceiver.sender.replaceTrack(track);
+        audioTransceiver.direction = 'sendrecv';
+      } else {
+        pc.addTrack(track, stream);
+      }
+    }
+  }, []);
+
+  const createPeerConnection = useCallback(
+    (targetPeerId: string) => {
+      const existing = peerConnsRef.current.get(targetPeerId);
+      if (existing && existing.connectionState !== 'closed' && existing.connectionState !== 'failed') {
+        void attachLocalTracksToPeer(existing);
+        return existing;
+      }
+      if (existing) {
+        closePeerConnection(targetPeerId);
+      }
+
+      const pc = new RTCPeerConnection({
+        iceServers: [
+          { urls: 'stun:stun.l.google.com:19302' },
+          { urls: 'stun:stun1.l.google.com:19302' },
+          { urls: 'stun:stun2.l.google.com:19302' },
+        ],
+      });
+
+      if (localStreamRef.current) {
+        for (const track of localStreamRef.current.getAudioTracks()) {
+          pc.addTrack(track, localStreamRef.current);
+        }
+      } else {
+        // Auto-listen even before enabling microphone, like Google Meet
+        pc.addTransceiver('audio', { direction: 'recvonly' });
+      }
+
+      pc.onnegotiationneeded = async () => {
+        if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
+        try {
+          makingOfferRef.current.set(targetPeerId, true);
+          await pc.setLocalDescription();
+          if (pc.localDescription) {
+            wsRef.current.send(
+              JSON.stringify({
+                type: 'rtc_offer',
+                target_peer_id: targetPeerId,
+                data: pc.localDescription,
+              })
+            );
+          }
+        } catch {
+          // Ignore transient negotiation race
+        } finally {
+          makingOfferRef.current.set(targetPeerId, false);
+        }
+      };
+
+      pc.onicecandidate = (ev) => {
+        if (ev.candidate && wsRef.current?.readyState === WebSocket.OPEN) {
+          wsRef.current.send(
+            JSON.stringify({
+              type: 'rtc_ice',
+              target_peer_id: targetPeerId,
+              data: ev.candidate,
+            })
+          );
+        }
+      };
+
+      pc.ontrack = (ev) => {
+        const stream = ev.streams && ev.streams[0] ? ev.streams[0] : new MediaStream([ev.track]);
+        attachRemoteAudio(targetPeerId, stream);
+      };
+
+      pc.onconnectionstatechange = () => {
+        const st = pc.connectionState;
+        if (st === 'connected') {
+          setConnectedVoicePeers((prev) => (prev.includes(targetPeerId) ? prev : [...prev, targetPeerId]));
+        } else if (st === 'disconnected' || st === 'closed' || st === 'failed') {
+          setConnectedVoicePeers((prev) => prev.filter((id) => id !== targetPeerId));
+        }
+      };
+
+      peerConnsRef.current.set(targetPeerId, pc);
+      return pc;
+    },
+    [attachLocalTracksToPeer, attachRemoteAudio, closePeerConnection]
+  );
 
   const connectRoomWebSocket = useCallback(
     async (roomId: string) => {
@@ -191,33 +301,83 @@ export default function ResearchMeetRoom({
         )}&name=${encodeURIComponent(displayName)}&token=${encodeURIComponent(token)}`
       );
 
+      const syncVoiceMeshWithPeers = async (peersList: RoomOnlinePeer[]) => {
+        const activeIds = new Set(peersList.map((p) => p.peer_id));
+        Array.from(peerConnsRef.current.keys()).forEach((pid) => {
+          if (!activeIds.has(pid)) closePeerConnection(pid);
+        });
+        for (const p of peersList) {
+          if (p.peer_id === peerIdRef.current) continue;
+          // Establish mesh if we have mic active OR remote peer has voice active
+          if ((p.voice || localStreamRef.current) && !peerConnsRef.current.has(p.peer_id)) {
+            createPeerConnection(p.peer_id);
+          }
+        }
+      };
+
       ws.onmessage = async (ev) => {
         try {
           const msg = JSON.parse(ev.data);
           if (msg.type === 'room_state') {
             setActiveRoom(msg.room);
-            if (msg.online_peers) setOnlinePeers(msg.online_peers);
+            if (msg.online_peers) {
+              setOnlinePeers(msg.online_peers);
+              await syncVoiceMeshWithPeers(msg.online_peers);
+            }
           } else if (msg.type === 'presence') {
-            setOnlinePeers(msg.online_peers || []);
+            const list: RoomOnlinePeer[] = msg.online_peers || [];
+            setOnlinePeers(list);
+            await syncVoiceMeshWithPeers(list);
           } else if (msg.type === 'ai_status') {
             setAiStatus({ status: msg.status || 'idle', detail: msg.detail || '' });
-          } else if (msg.type === 'rtc_announce' && msg.audio_enabled && localStreamRef.current) {
-            const pc = createPeerConnection(msg.from_peer_id);
-            const offer = await pc.createOffer();
-            await pc.setLocalDescription(offer);
-            ws.send(JSON.stringify({ type: 'rtc_offer', target_peer_id: msg.from_peer_id, data: offer }));
+          } else if (msg.type === 'rtc_announce') {
+            if (msg.audio_enabled) {
+              createPeerConnection(msg.from_peer_id);
+            } else if (!localStreamRef.current) {
+              closePeerConnection(msg.from_peer_id);
+            }
           } else if (msg.type === 'rtc_offer') {
-            const pc = createPeerConnection(msg.from_peer_id);
+            const fromPeerId: string = msg.from_peer_id;
+            const pc = createPeerConnection(fromPeerId);
+            const isPolite = peerIdRef.current < fromPeerId;
+            const offerCollision =
+              Boolean(makingOfferRef.current.get(fromPeerId)) || pc.signalingState !== 'stable';
+            const ignore = !isPolite && offerCollision;
+            ignoreOfferRef.current.set(fromPeerId, ignore);
+            if (ignore) return;
+
             await pc.setRemoteDescription(new RTCSessionDescription(msg.data));
+            await attachLocalTracksToPeer(pc);
             const answer = await pc.createAnswer();
             await pc.setLocalDescription(answer);
-            ws.send(JSON.stringify({ type: 'rtc_answer', target_peer_id: msg.from_peer_id, data: answer }));
+            ws.send(JSON.stringify({ type: 'rtc_answer', target_peer_id: fromPeerId, data: pc.localDescription }));
+
+            const queued = pendingIceRef.current.get(fromPeerId) || [];
+            pendingIceRef.current.delete(fromPeerId);
+            for (const c of queued) {
+              await pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
+            }
           } else if (msg.type === 'rtc_answer') {
-            const pc = peerConnsRef.current.get(msg.from_peer_id);
-            if (pc) await pc.setRemoteDescription(new RTCSessionDescription(msg.data));
+            const fromPeerId: string = msg.from_peer_id;
+            const pc = peerConnsRef.current.get(fromPeerId);
+            if (!pc) return;
+            await pc.setRemoteDescription(new RTCSessionDescription(msg.data));
+            const queued = pendingIceRef.current.get(fromPeerId) || [];
+            pendingIceRef.current.delete(fromPeerId);
+            for (const c of queued) {
+              await pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
+            }
           } else if (msg.type === 'rtc_ice') {
-            const pc = peerConnsRef.current.get(msg.from_peer_id);
-            if (pc && msg.data) await pc.addIceCandidate(new RTCIceCandidate(msg.data));
+            const fromPeerId: string = msg.from_peer_id;
+            const pc = peerConnsRef.current.get(fromPeerId);
+            if (!msg.data) return;
+            if (!pc || !pc.remoteDescription) {
+              const list = pendingIceRef.current.get(fromPeerId) || [];
+              list.push(msg.data);
+              pendingIceRef.current.set(fromPeerId, list);
+            } else {
+              await pc.addIceCandidate(new RTCIceCandidate(msg.data)).catch(() => {});
+            }
           }
         } catch {
           // Ignore malformed ws payload
@@ -226,7 +386,7 @@ export default function ResearchMeetRoom({
 
       wsRef.current = ws;
     },
-    [createPeerConnection, displayName]
+    [attachLocalTracksToPeer, closePeerConnection, createPeerConnection, displayName]
   );
 
   const joinRoomById = useCallback(
@@ -302,28 +462,59 @@ export default function ResearchMeetRoom({
   };
 
   const toggleVoiceCall = async () => {
+    unlockBlockedAudio();
     if (rtcJoined) {
       cleanupWebRTC();
-      wsRef.current?.send(JSON.stringify({ type: 'rtc_announce', audio_enabled: false }));
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({ type: 'rtc_announce', audio_enabled: false }));
+      }
       return;
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
       localStreamRef.current = stream;
       setRtcJoined(true);
+      setMicMuted(false);
       if (wsRef.current?.readyState === WebSocket.OPEN) {
         wsRef.current.send(JSON.stringify({ type: 'rtc_announce', audio_enabled: true }));
         for (const peer of onlinePeers) {
           if (peer.peer_id === peerIdRef.current) continue;
           const pc = createPeerConnection(peer.peer_id);
-          const offer = await pc.createOffer();
-          await pc.setLocalDescription(offer);
-          wsRef.current.send(JSON.stringify({ type: 'rtc_offer', target_peer_id: peer.peer_id, data: offer }));
+          await attachLocalTracksToPeer(pc);
+          if (pc.signalingState === 'stable') {
+            try {
+              makingOfferRef.current.set(peer.peer_id, true);
+              await pc.setLocalDescription();
+              if (pc.localDescription) {
+                wsRef.current.send(
+                  JSON.stringify({ type: 'rtc_offer', target_peer_id: peer.peer_id, data: pc.localDescription })
+                );
+              }
+            } finally {
+              makingOfferRef.current.set(peer.peer_id, false);
+            }
+          }
         }
       }
     } catch {
-      setErrorMsg('Microphone access denied for voice call.');
+      setErrorMsg('Microphone access denied for voice call. You can still hear peers when they speak.');
     }
+  };
+
+  const toggleMicMute = () => {
+    const stream = localStreamRef.current;
+    if (!stream) return;
+    const nextMuted = !micMuted;
+    stream.getAudioTracks().forEach((t) => {
+      t.enabled = !nextMuted;
+    });
+    setMicMuted(nextMuted);
   };
 
   const toggleLiveMicTranscript = () => {
@@ -516,7 +707,7 @@ export default function ResearchMeetRoom({
   // ACTIVE COLLABORATIVE ROOM VIEW
   return (
     <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-      <div ref={remoteAudioContainerRef} className="hidden" />
+      <div ref={remoteAudioContainerRef} className="sr-only" />
 
       {/* Room Top Bar */}
       <div className="shrink-0 px-4 py-2.5 border-b border-slate-200 dark:border-white/10 bg-white/85 dark:bg-[#080d1c]/85 backdrop-blur-md flex flex-wrap items-center justify-between gap-2">
@@ -548,8 +739,19 @@ export default function ResearchMeetRoom({
                 {Math.max(1, onlinePeers.length)} Online:
               </span>
               <span className="truncate">
-                {onlinePeers.length ? onlinePeers.map((p) => p.name).join(', ') : displayName}
+                {onlinePeers.length
+                  ? onlinePeers
+                      .map((p) =>
+                        p.voice ? `${p.name} (Voice)` : p.name
+                      )
+                      .join(', ')
+                  : displayName}
               </span>
+              {connectedVoicePeers.length > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-500 font-semibold">
+                  {connectedVoicePeers.length} audio live
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -567,6 +769,32 @@ export default function ResearchMeetRoom({
             {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
             {copiedLink ? 'Invite Copied' : 'Invite Link'}
           </button>
+
+          {audioBlocked && (
+            <button
+              type="button"
+              onClick={unlockBlockedAudio}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500 text-black text-[11px] font-bold animate-pulse"
+            >
+              <Volume2 className="w-3.5 h-3.5" />
+              Enable Room Audio
+            </button>
+          )}
+
+          {rtcJoined && (
+            <button
+              type="button"
+              onClick={toggleMicMute}
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border ${
+                micMuted
+                  ? 'bg-amber-500/15 border-amber-500 text-amber-500'
+                  : 'bg-emerald-500/15 border-emerald-500 text-emerald-500'
+              }`}
+            >
+              {micMuted ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+              {micMuted ? 'Unmute Mic' : 'Mic Live'}
+            </button>
+          )}
 
           <button
             type="button"
