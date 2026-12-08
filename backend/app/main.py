@@ -1,5 +1,5 @@
 """
-Sutradhar Research — Agentic AI Research Assistant & Epistemic Command Center Backend.
+Al-Research-Assistant — Agentic AI Research Assistant & Epistemic Command Center Backend.
 
 FastAPI entry point. Initializes database, rate limiter, CORS, and mounts all routers.
 """
@@ -54,12 +54,12 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     await init_db()
-    logger.info("Sutradhar Research DB initialized (%s)", settings.database_url.split("://")[0])
+    logger.info("Al-Research-Assistant DB initialized (%s)", settings.database_url.split("://")[0])
     yield
 
 
 app = FastAPI(
-    title="Sutradhar Research",
+    title="Al-Research-Assistant",
     description="Agentic AI Research Assistant with Epistemic Verification, Hybrid RAG & Knowledge Graphs.",
     version="1.0.0",
     lifespan=lifespan,
@@ -86,7 +86,7 @@ app.include_router(exports.router, prefix="/api")
 app.include_router(users.router, prefix="/api")
 app.include_router(admin.router, prefix="/api")
 
-# Legacy Sutradhar Routers (preserved for compatibility & voice features)
+# Legacy Routers (preserved for compatibility & voice features)
 app.include_router(analysis.router, prefix="/api", tags=["Legacy Analysis"])
 app.include_router(incidents.router, prefix="/api", tags=["Legacy Incidents"])
 app.include_router(transcript.router, prefix="/api", tags=["Legacy Transcript"])
@@ -102,7 +102,7 @@ async def health_check():
     """Health check reporting active LLM provider and service status."""
     return {
         "status": "healthy",
-        "service": "sutradhar-research-backend",
+        "service": "al-research-assistant-backend",
         "version": "1.0.0",
         "llm_provider": settings.llm_provider,
         "model": settings.llm_model,

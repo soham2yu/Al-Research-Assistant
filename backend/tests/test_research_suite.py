@@ -1,4 +1,4 @@
-"""End-to-end verification tests for Sutradhar Research backend services & API routes."""
+"""End-to-end verification tests for Al-Research-Assistant backend services & API routes."""
 
 from __future__ import annotations
 
@@ -235,7 +235,7 @@ def test_api_endpoints_and_doc_uploads():
             post_m = client.post(
                 f"/api/rooms/{room_id}/message",
                 headers=headers,
-                json={"sender": "Soham", "text": "@sutradhar what is BM25 vs vector retrieval?", "trigger_ai": True},
+                json={"sender": "Soham", "text": "@assistant what is BM25 vs vector retrieval?", "trigger_ai": True},
             )
             assert post_m.status_code == 200
             msgs = post_m.json()["room"]["messages"]

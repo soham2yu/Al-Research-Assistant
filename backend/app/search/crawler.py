@@ -112,7 +112,7 @@ async def crawl_url(url: str, max_chars: int = 8000, timeout_sec: float = 8.0) -
         return {"url": url, "text": "", "title": "", "published_date": None, "flagged": False}
 
     headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) SutradharResearch/1.0"
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AlResearchAssistant/1.0"
     }
     max_bytes = 2_000_000
     try:

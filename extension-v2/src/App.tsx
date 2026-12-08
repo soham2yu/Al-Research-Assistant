@@ -137,7 +137,7 @@ function App() {
       <header className="flex items-center justify-between mb-4">
         <div className="text-[10px] font-bold tracking-[0.25em] flex items-center gap-2">
           <Sparkles className="w-3.5 h-3.5 text-blue-400" />
-          SUTRADHAR RESEARCH
+          AL-RESEARCH-ASSISTANT
         </div>
         <div className="flex gap-1 text-[10px]">
           <button
@@ -175,7 +175,7 @@ function App() {
             onClick={openInResearch}
             className="w-full py-2.5 bg-blue-600 hover:bg-blue-500 rounded-xl text-xs font-semibold flex items-center justify-center gap-2"
           >
-            <Search className="w-3.5 h-3.5" /> Research Page in Sutradhar
+            <Search className="w-3.5 h-3.5" /> Research Page in Al-Research-Assistant
           </button>
 
           {isYouTube && (
@@ -238,7 +238,7 @@ function App() {
               rel="noreferrer"
               className="w-full py-2.5 bg-blue-500/15 border border-blue-500/30 text-blue-300 rounded-xl text-[10px] uppercase font-semibold flex items-center justify-center gap-2"
             >
-              <ExternalLink className="w-3 h-3" /> Open Sutradhar Research
+              <ExternalLink className="w-3 h-3" /> Open Al-Research-Assistant
             </a>
             <button
               onClick={stopSession}

@@ -1,5 +1,5 @@
 """
-Adversarial & Hardest Chaos Test Suite for Sutradhar Research.
+Adversarial & Hardest Chaos Test Suite for Al-Research-Assistant.
 Probes security boundaries (IDOR, SSRF, header spoofing, prompt injection),
 multilingual/unicode retrieval, malformed documents, extreme PDF exports,
 concurrent streams, and live API error paths.

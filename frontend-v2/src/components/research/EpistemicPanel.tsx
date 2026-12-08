@@ -61,7 +61,7 @@ export default function EpistemicPanel({
         <div className="flex items-center justify-between gap-2 mb-2">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100">
             <ShieldCheck className="w-4 h-4 text-blue-500" />
-            <span>Sutradhar Verifier</span>
+            <span>Epistemic Verifier</span>
           </div>
           <div className="flex items-center gap-1.5">
             <span

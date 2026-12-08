@@ -377,7 +377,7 @@ async def decide_approval_request(
             )
         ).scalars().all()
         ser = [_serialize_message(m) for m in msgs]
-        title = thread.title if thread else "Sutradhar Research Report"
+        title = thread.title if thread else "Al-Research-Assistant Report"
         md_body = render_markdown_export(title, ser)
         pdf_bytes = render_pdf_bytes(title, ser)
         result = await send_email_report(recipient, f"Research Report: {title}", md_body, pdf_bytes)

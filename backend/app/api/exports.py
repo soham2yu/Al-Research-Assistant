@@ -56,7 +56,7 @@ async def _load_thread_export_payload(db: AsyncSession, thread_id: str, user: Au
                 all_citations.append(c)
         serialized.append({"role": m.role, "content": m.content, "citations": cits})
 
-    return thread.title or "Sutradhar Research Report", serialized, all_citations
+    return thread.title or "Al-Research-Assistant Report", serialized, all_citations
 
 
 @router.get("/thread/{thread_id}")

@@ -1,1 +1,1 @@
-# Sutradhar backend app
+# Al-Research-Assistant backend package

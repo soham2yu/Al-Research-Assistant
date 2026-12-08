@@ -53,7 +53,7 @@ class Settings:
     smtp_from: str = field(default_factory=lambda: os.getenv("SMTP_FROM", ""))
 
     database_url: str = field(
-        default_factory=lambda: os.getenv("DATABASE_URL", "sqlite+aiosqlite:///./sutradhar.db")
+        default_factory=lambda: os.getenv("DATABASE_URL", "sqlite+aiosqlite:///./al_research_assistant.db")
     )
     cors_origins: list[str] = field(
         default_factory=lambda: [

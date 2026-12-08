@@ -242,7 +242,7 @@ export const ResearchAPI = {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `sutradhar_research_${threadId.slice(-6)}.${ext}`;
+    a.download = `research_report_${threadId.slice(-6)}.${ext}`;
     a.click();
     URL.revokeObjectURL(url);
   },
@@ -258,7 +258,7 @@ export const ResearchAPI = {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `sutradhar_slides_${threadId.slice(-6)}.pptx`;
+      a.download = `research_slides_${threadId.slice(-6)}.pptx`;
       a.click();
       URL.revokeObjectURL(url);
       return null;

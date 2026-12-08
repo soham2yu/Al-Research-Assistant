@@ -403,7 +403,7 @@ export default function ResearchMeetRoom({
 
           <div className="text-center space-y-2 py-2">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-300 text-xs font-semibold">
-              <Users className="w-3.5 h-3.5" /> Sutradhar Collaborative Meet &amp; Research Room
+              <Users className="w-3.5 h-3.5" /> Collaborative Meet &amp; Research Room
             </div>
             <h1 className="text-2xl sm:text-4xl font-bold text-slate-900 dark:text-white">
               Meet, Talk &amp; Research Together
@@ -597,7 +597,7 @@ export default function ResearchMeetRoom({
           <button
             type="button"
             onClick={() => setAutoSpeakAI((v) => !v)}
-            title="Auto-speak Sutradhar AI responses"
+            title="Auto-speak AI Assistant responses"
             className={`p-1.5 rounded-lg border ${
               autoSpeakAI
                 ? 'border-blue-500 bg-blue-500/15 text-blue-500'
@@ -624,7 +624,7 @@ export default function ResearchMeetRoom({
               <div className="text-center py-14 space-y-2 text-slate-500">
                 <Bot className="w-8 h-8 mx-auto text-blue-500 opacity-75" />
                 <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
-                  Room is live! Start talking, chatting, or tag <code className="text-blue-500">@sutradhar</code> to research together.
+                  Room is live! Start talking, chatting, or tag <code className="text-blue-500">@assistant</code> to research together.
                 </p>
                 <p className="text-xs">
                   Share the invite link so everyone can join this Meet Room simultaneously.
@@ -663,7 +663,7 @@ export default function ResearchMeetRoom({
                       {!isAI && (
                         <button
                           type="button"
-                          onClick={() => sendRoomMessage(`@sutradhar verify and research: ${m.text}`, true)}
+                          onClick={() => sendRoomMessage(`@assistant verify and research: ${m.text}`, true)}
                           className="text-[10px] px-2 py-0.5 rounded-md bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-300 font-semibold"
                         >
                           Research This
@@ -688,7 +688,7 @@ export default function ResearchMeetRoom({
             {aiStatus.status === 'researching' && (
               <div className="p-3 rounded-xl bg-blue-500/10 border border-blue-500/30 flex items-center gap-2 text-xs text-blue-600 dark:text-blue-300">
                 <Loader2 className="w-4 h-4 animate-spin" />
-                <span>{aiStatus.detail || 'Sutradhar AI researching for the room...'}</span>
+                <span>{aiStatus.detail || 'Al-Research-Assistant researching for the room...'}</span>
               </div>
             )}
             <div ref={feedEndRef} />
@@ -706,7 +706,7 @@ export default function ResearchMeetRoom({
                     sendRoomMessage(undefined, false);
                   }
                 }}
-                placeholder="Discuss with the room or type '@sutradhar ...' to trigger shared research..."
+                placeholder="Discuss with the room or type '@assistant ...' to trigger shared research..."
                 className="flex-1 px-4 py-2.5 rounded-xl border border-slate-300 dark:border-white/15 bg-white dark:bg-[#0d1426] text-sm outline-none focus:border-blue-500"
               />
               <button

@@ -3,7 +3,7 @@ let activeIncidentId = null;
 let observer = null;
 let lastCaptionText = "";
 
-console.log("Sutradhar Content Script loaded");
+console.log("Al-Research-Assistant Content Script loaded");
 
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.action === "START_MEET_CAPTURE") {
@@ -57,7 +57,7 @@ function startGoogleMeetCaptionObserver() {
 
         if (text && text.trim().length > 3 && text !== lastCaptionText) {
           lastCaptionText = text;
-          sendToSutradhar(speakerName, text);
+          sendToAssistant(speakerName, text);
         }
       }
     }
@@ -70,15 +70,15 @@ function startGoogleMeetCaptionObserver() {
   });
   
   // Alert the user to turn on CC
-  alert("Sutradhar: Please ensure Closed Captions (CC) are turned ON in Google Meet so we can analyze the conversation!");
+  alert("Al-Research-Assistant: Please ensure Closed Captions (CC) are turned ON in Google Meet so we can analyze the conversation!");
 }
 
 let debounceTimer = null;
-function sendToSutradhar(speaker, text) {
+function sendToAssistant(speaker, text) {
   // Simple debounce to prevent spamming the server with incomplete captions
   clearTimeout(debounceTimer);
   debounceTimer = setTimeout(() => {
-    console.log("Sending to Sutradhar via Background SW:", speaker, text);
+    console.log("Sending to Al-Research-Assistant via Background SW:", speaker, text);
     chrome.runtime.sendMessage({
       action: "SEND_TRANSCRIPT",
       payload: {
@@ -91,9 +91,9 @@ function sendToSutradhar(speaker, text) {
       }
     }, (response) => {
       if (chrome.runtime.lastError) {
-        console.error("Sutradhar extension error:", chrome.runtime.lastError);
+        console.error("Al-Research-Assistant extension error:", chrome.runtime.lastError);
       } else if (!response?.success) {
-        console.error("Sutradhar fetch error:", response?.error);
+        console.error("Al-Research-Assistant fetch error:", response?.error);
       }
     });
   }, 1500); // Wait 1.5s for the caption to "settle"

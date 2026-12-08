@@ -66,7 +66,7 @@ async def start_agora_agent(request: AgentStartRequest):
     
     # Required parameters based on Agora Conversational AI docs
     payload = {
-        "name": "sutradhar_agent",
+        "name": "research_assistant_agent",
         "properties": {
             "channel": request.channel_name,
             "agent_rtc_uid": "1001",

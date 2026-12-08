@@ -33,7 +33,7 @@ export default function SharedThreadPage() {
       <header className="border-b border-slate-200 dark:border-white/10 px-6 py-4 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <Link href="/" className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline">
-            <ArrowLeft className="w-4 h-4" /> Back to Sutradhar Research
+            <ArrowLeft className="w-4 h-4" /> Back to Al-Research-Assistant
           </Link>
           <span className="text-slate-400">|</span>
           <span className="text-sm font-bold flex items-center gap-1.5">

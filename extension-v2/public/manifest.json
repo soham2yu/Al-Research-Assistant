@@ -1,11 +1,11 @@
 {
   "manifest_version": 3,
-  "name": "Sutradhar Research | Companion",
+  "name": "Al-Research-Assistant | Companion",
   "version": "2.1.0",
-  "description": "Research clipper, YouTube summarizer, and live meeting companion for Sutradhar Research.",
+  "description": "Research clipper, YouTube summarizer, and live meeting companion for Al-Research-Assistant.",
   "action": {
     "default_popup": "index.html",
-    "default_title": "Sutradhar Research"
+    "default_title": "Al-Research-Assistant"
   },
   "permissions": [
     "activeTab",

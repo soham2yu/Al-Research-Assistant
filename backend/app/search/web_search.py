@@ -120,7 +120,7 @@ async def _search_wikipedia(query: str, max_results: int = 3) -> list[SourceItem
                     "format": "json",
                     "srlimit": max_results,
                 },
-                headers={"User-Agent": "SutradharResearch/1.0 (https://github.com/soham2yu/Sutradhar-Ai; contact@sutradhar.local)"},
+                headers={"User-Agent": "AlResearchAssistant/1.0 (https://github.com/soham2yu/Al-Research-Assistant; contact@al-research-assistant.local)"},
             )
             resp.raise_for_status()
             items: list[SourceItem] = []
@@ -156,7 +156,7 @@ async def search_academic_papers(query: str, max_results: int = 5) -> list[Sourc
                 resp = await client.get(
                     "https://api.openalex.org/works",
                     params={"search": query, "per-page": max_results},
-                    headers={"User-Agent": "SutradharResearch/1.0 (https://github.com/soham2yu/Sutradhar-Ai; contact@sutradhar.local)"},
+                    headers={"User-Agent": "AlResearchAssistant/1.0 (https://github.com/soham2yu/Al-Research-Assistant; contact@al-research-assistant.local)"},
                 )
                 resp.raise_for_status()
                 out = []

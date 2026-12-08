@@ -7,12 +7,9 @@ import {
   CheckCircle2,
   FileSpreadsheet,
   GitCompare,
-  Globe,
   Lock,
-  Mic,
   Network,
   Orbit,
-  ShieldCheck,
   Sparkles,
   Users,
 } from 'lucide-react';
@@ -39,7 +36,7 @@ export default function LandingShowcase({ onOpenAuth }: LandingShowcaseProps) {
       <header className="relative z-20 max-w-7xl mx-auto px-0 sm:px-0 h-20 flex items-center justify-between gap-3">
         <div className="flex items-center gap-10">
           <a href="#top" className="flex items-center gap-3 group">
-            <span className="text-base font-bold tracking-tight text-white">Al Research Assistant </span>
+            <span className="text-base font-bold tracking-tight text-white">Al-Research-Assistant</span>
           </a>
         </div>
 
@@ -56,7 +53,7 @@ export default function LandingShowcase({ onOpenAuth }: LandingShowcaseProps) {
           <button
             type="button"
             onClick={() => onOpenAuth('signup')}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white text-black text-sm font-semibold hover:bg-slate-100 transition-all shadow-lg shadow-white/10"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white text-black text-sm font-semibold hover:bg-slate-100 transition-all shadow-lg shadow-white/10 whitespace-nowrap shrink-0"
           >
             <span>Get started</span>
           </button>
@@ -134,7 +131,7 @@ export default function LandingShowcase({ onOpenAuth }: LandingShowcaseProps) {
                 <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-violet-500 to-cyan-500 flex items-center justify-center">
                   <Orbit className="w-3.5 h-3.5 text-white" />
                 </div>
-                <span className="text-sm font-semibold tracking-tight text-white">Sutradhar Observatory</span>
+                <span className="text-sm font-semibold tracking-tight text-white">Al-Research-Assistant Observatory</span>
               </div>
 
               <div className="hidden sm:flex items-center gap-6 text-xs text-white/60">
@@ -261,7 +258,7 @@ export default function LandingShowcase({ onOpenAuth }: LandingShowcaseProps) {
                   </div>
                   <div className="p-3.5 rounded-xl border border-white/10 bg-white/[0.02] space-y-1">
                     <div className="text-[11px] text-white/45">Team Meet Room</div>
-                    <div className="text-sm font-medium text-violet-300">Live @sutradhar co-pilot</div>
+                    <div className="text-sm font-medium text-violet-300">Live @assistant co-pilot</div>
                   </div>
                 </div>
               </div>

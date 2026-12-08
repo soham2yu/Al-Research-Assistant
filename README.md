@@ -1,13 +1,13 @@
-# Sutradhar Research OS
+# Al-Research-Assistant
 
-**Sutradhar** is an autonomous AI research assistant, document intelligence workspace, and collaborative Meet Room platform powered by multi-provider LLM routing (`Gemini`, `Ollama`, `OpenAI`), hybrid BM25 + dense vector retrieval, epistemic verification, and WebRTC voice collaboration.
+**Al-Research-Assistant** is an autonomous AI research assistant, document intelligence workspace, and collaborative Meet Room platform powered by multi-provider LLM routing (`Gemini`, `Ollama`, `OpenAI`), hybrid BM25 + dense vector retrieval, epistemic verification, and WebRTC voice collaboration.
 
 ---
 
 ## Project Structure
 
 ```text
-Sutradhar-Ai/
+Al-Research-Assistant/
 ├── backend/                     # FastAPI AI Research & Meet Server
 │   ├── app/
 │   │   ├── agent/               # Autonomous research pipeline & planner
@@ -43,7 +43,7 @@ Sutradhar-Ai/
 
 ```powershell
 cd backend
-py -m uvicorn app.main:app --host 0.0.0.0 --port 8000
+py -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
 ### 2. Start Frontend (`http://localhost:3000`)

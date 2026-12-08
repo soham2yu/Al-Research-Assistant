@@ -66,7 +66,7 @@ export default function AuthModal({
                 <h2 className="text-xl font-bold tracking-tight text-white">
                   {isLogin ? "Welcome back" : "Create account"}
                 </h2>
-                <p className="text-white/50 text-xs mt-0.5">Sign in required to access Sutradhar AI &amp; Meet Rooms</p>
+                <p className="text-white/50 text-xs mt-0.5">Sign in required to access Al-Research-Assistant &amp; Meet Rooms</p>
               </div>
             </div>
           </div>

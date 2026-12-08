@@ -159,7 +159,7 @@ const STARTER_PROMPTS: { tag: string; title: string; query: string; mode: Resear
 
 const QUICK_OPERATORS = ['site:arxiv.org', 'filetype:pdf', 'after:2025', '"exact match"'];
 
-export default function SutradharObservatoryPage() {
+export default function ResearchObservatoryPage() {
   const { user, loading: authLoading, logout } = useAuth();
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
@@ -525,7 +525,7 @@ export default function SutradharObservatoryPage() {
           <Orbit className="w-5 h-5 text-white" />
         </div>
         <span className="text-xs font-mono uppercase tracking-widest text-white/50">
-          Initializing Sutradhar OS...
+          Initializing Al-Research-Assistant...
         </span>
       </div>
     );
@@ -570,7 +570,7 @@ export default function SutradharObservatoryPage() {
             </div>
             <div>
               <div className="text-sm font-bold tracking-tight flex items-center gap-2">
-                <span>SUTRADHAR</span>
+                <span>Al-Research-Assistant</span>
                 <span className="hidden sm:inline-block text-[10px] font-mono px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-600 dark:text-violet-300">
                   RESEARCH OS
                 </span>

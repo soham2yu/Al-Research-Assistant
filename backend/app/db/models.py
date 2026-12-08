@@ -1,4 +1,4 @@
-"""Database ORM models for Sutradhar Research & legacy incident compatibility."""
+"""Database ORM models for Al-Research-Assistant & legacy incident compatibility."""
 
 import datetime
 from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, Text
@@ -10,7 +10,7 @@ def _utcnow():
 
 
 class IncidentRecord(Base):
-    """Legacy Sutradhar incident state record."""
+    """Legacy incident state record."""
 
     __tablename__ = "incidents"
 

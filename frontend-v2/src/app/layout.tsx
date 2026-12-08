@@ -3,7 +3,7 @@ import "./globals.css";
 import { AuthProvider } from "@/context/AuthContext";
 
 export const metadata: Metadata = {
-  title: "Sutradhar Research | Agentic AI Research Assistant",
+  title: "Al-Research-Assistant | Agentic AI Research Platform",
   description: "Autonomous web & document research with epistemic verification, contradiction detection, and interactive knowledge graphs.",
 };
 
